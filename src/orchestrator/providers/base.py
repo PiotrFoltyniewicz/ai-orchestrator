@@ -6,6 +6,10 @@ from orchestrator.budget import Usage
 from orchestrator.config import Agent, Validation
 
 
+class Paused(RuntimeError):
+    """The provider or scheduler stopped admission to preserve the reserve."""
+
+
 @dataclass(frozen=True)
 class Request:
     role: str

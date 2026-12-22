@@ -19,6 +19,7 @@ env/
 secrets/
 credentials.json
 auth.json
+*.pem
 
 # Local configuration
 config.local.yaml

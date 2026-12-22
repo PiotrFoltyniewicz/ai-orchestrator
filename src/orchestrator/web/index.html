@@ -42,11 +42,34 @@
         <h2 id="projectName">Set up your first project</h2>
         <p id="projectInfo">Connect a local Git repository and choose your Codex models.</p>
         <div class="actions">
+          <button class="primary" id="openPreview" aria-expanded="false" aria-controls="previewPanel" hidden><svg><use href="#play"/></svg>Local preview</button>
           <button class="primary" id="setup">Set up project<svg><use href="#arrow"/></svg></button>
           <button id="pauseButton" hidden><svg><use href="#pause"/></svg><span>Pause</span></button>
         </div>
       </div>
       <img src="/branch.svg" alt="">
+    </section>
+    <section class="panel" id="previewPanel" hidden>
+      <div class="row"><h2>Local preview</h2><button id="closePreview">Close</button></div>
+      <p>Codex receives the task, selected files and root AGENTS.md. Changes stay in a separate local worktree. No push, pull request or test execution.</p>
+      <form id="previewForm">
+        <div class="fields">
+          <label>Task<textarea id="task" rows="6" required maxlength="16000" placeholder="Describe the change, constraints and acceptance criteria"></textarea></label>
+          <label>Editable paths · one per line<textarea id="paths" rows="6" spellcheck="false" required placeholder="Relative to your repository root"></textarea></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="runPreview"><svg><use href="#play"/></svg>Run preview</button>
+          <button type="button" id="loadTask"><svg><use href="#folder"/></svg>Load task file</button>
+          <input type="file" id="taskFile" accept=".json,.md,.txt" hidden>
+          <span class="hint" id="previewHint"></span>
+        </div>
+      </form>
+      <p id="previewStatus" role="status"></p>
+      <div id="previewResult" hidden>
+        <p id="previewSummary"></p>
+        <p id="previewPath"></p>
+        <pre id="previewDiff" tabindex="0" aria-label="Local changes" hidden></pre>
+      </div>
     </section>
     <div class="columns">
       <section class="panel connections">
@@ -75,12 +98,12 @@
     </div>
     <section class="panel history">
       <div class="row"><h2>Task history <span class="badge" id="count">0</span></h2>
-        <span class="hint">Live dispatch disabled</span></div>
+        <span class="hint">GitHub publishing disabled</span></div>
       <div class="empty" id="empty"><svg><use href="#list"/></svg><div>
         <h3>No tasks yet</h3><p>Recorded tasks and pull requests will appear here.</p>
       </div></div>
       <div class="scroll"><table hidden>
-        <thead><tr><th>Issue</th><th>Phase</th><th>Attempt</th><th>PR</th><th>Reviewed head</th><th>Updated (UTC)</th></tr></thead>
+        <thead><tr><th>Task</th><th>Phase</th><th>Attempt</th><th>PR</th><th>Reviewed head</th><th>Updated (UTC)</th></tr></thead>
         <tbody></tbody></table></div>
     </section>
   </section>
@@ -97,11 +120,37 @@
           <label>GitHub owner<input name="owner" required></label>
           <label>Repository name<input name="repo" required></label>
           <label>Base branch<input name="branch" value="main" required></label>
-          <label>Bot username<input name="bot" required></label>
-          <label class="wide">Authorized reviewers<input name="reviewers" required placeholder="Comma-separated GitHub usernames"></label>
+          <label>Authentication
+            <select name="auth"><option value="app">GitHub App</option><option value="env">GITHUB_TOKEN</option></select>
+          </label>
         </div>
         <p id="folderError" role="alert" class="error" hidden></p>
-        <p>GitHub checks use GITHUB_TOKEN from the launch environment. Keep the token out of this form.</p>
+        <div id="appFields">
+          <div class="fields">
+            <label>App ID<input name="appId" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Numeric ID"></label>
+            <label>Client ID<input name="clientId" placeholder="Optional if using App ID"></label>
+            <div class="wide picker">
+              <label>Private key path<input name="keyPath" autocomplete="off" placeholder="Local path to a .pem file"></label>
+              <button type="button" id="browseKey"><svg><use href="#folder"/></svg>Browse</button>
+            </div>
+          </div>
+          <p>Enter either ID. The installation is detected automatically. Keep the key outside both repositories and select only the file path.</p>
+          <p id="keyError" role="alert" class="error" hidden></p>
+        </div>
+        <div id="envFields" hidden>
+          <div class="fields"><label>Bot username<input name="bot"></label></div>
+          <p>GitHub checks use GITHUB_TOKEN from the launch environment. Keep the token out of this form.</p>
+        </div>
+        <div class="fields">
+          <label>Requested reviewers<input name="reviewers" required placeholder="Comma-separated usernames"></label>
+          <label>Whose approval and merge count?
+            <select name="reviewPolicy">
+              <option value="listed">Listed reviewers only</option>
+              <option value="repository_write">Humans with Write access or higher</option>
+            </select>
+          </label>
+        </div>
+        <p>Repository access is checked when a merge is observed. Product decisions stay separate.</p>
       </section>
       <section class="panel">
         <div class="row"><h2>Codex models</h2><button type="button" data-check="codex">Load models</button></div>

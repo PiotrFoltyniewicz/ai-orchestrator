@@ -21,6 +21,10 @@ async def run(args):
             print(f"Quota notifications observed: {result['updates']}")
     elif args.command == "check":
         print(json.dumps(await check_repository(config)))
+    elif args.command == "preview":
+        from .preview import preview
+        result = await preview(config, args.state, args.task.read_text(encoding="utf-8"), args.files)
+        print(json.dumps(result))
     elif args.command == "probe-github":
         print(json.dumps(await GitHub(config.github).inspect(config.base_branch)))
     else:
@@ -33,12 +37,15 @@ def main():
     codex = commands.add_parser("probe-codex")
     codex.add_argument("--turns", action="store_true", help="Run two quota-consuming probes")
     codex.add_argument("--config", type=Path, help="Check role settings against the live catalog")
-    for name in ("check", "probe-github", "status", "pause", "resume", "ui"):
+    for name in ("check", "probe-github", "status", "pause", "resume", "ui", "preview"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path, default=Path("config.local.yaml"))
         if name == "ui":
             command.add_argument("--no-browser", action="store_true", help="Only print the local URL")
-        if name in ("status", "pause", "resume", "ui"):
+        if name == "preview":
+            command.add_argument("--task", type=Path, required=True, help="Local UTF-8 task description")
+            command.add_argument("--files", nargs="+", required=True, help="Editable repository paths")
+        if name in ("status", "pause", "resume", "ui", "preview"):
             command.add_argument("--state", type=Path, default=Path(".state/project.db"))
     args = parser.parse_args()
     if args.command == "probe-codex" and args.turns and args.config:

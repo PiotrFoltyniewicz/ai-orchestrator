@@ -77,12 +77,22 @@ th,td{padding:10px 12px;border-top:1px solid var(--line)}
 td{overflow-wrap:anywhere;max-width:250px}
 th{font-size:13px;color:var(--sub);font-weight:600}
 #preferences{max-width:840px;margin:auto}
+#previewPanel{margin-top:20px;scroll-margin:20px}
+#previewPanel p{margin-top:10px;overflow-wrap:anywhere;white-space:pre-wrap}
+#previewStatus{font-weight:600}
+#previewPath{font-family:monospace}
+#previewDiff{max-height:420px;overflow:auto;background:#132d2b;color:#effbf9;padding:16px;border-radius:8px}
+textarea{font:400 14px/1.5 "Segoe UI",system-ui,sans-serif;color:inherit;width:100%;display:block;
+ border:1px solid #c9d6d3;border-radius:7px;resize:vertical;margin-top:5px;padding:10px 12px}
+textarea:focus-visible{outline:3px solid #68d7bb;outline-offset:2px}
+td button{padding:5px 10px;color:var(--green);white-space:nowrap}
 form .panel{margin-bottom:18px;padding:24px 28px}
 .fields,.role{display:grid;gap:16px 22px;grid-template-columns:1fr 1fr;margin-top:18px}
 .wide{grid-column:1/-1}
 form p{margin-top:12px}
 label{font-size:14px;font-weight:600;min-width:0}
-input:not([type=checkbox]){width:100%;display:block;font-weight:400;border:1px solid #c9d6d3;border-radius:7px;
+select{font:inherit;color:inherit;height:41px}
+input:not([type=checkbox]),select{width:100%;display:block;font-weight:400;border:1px solid #c9d6d3;border-radius:7px;
  padding:9px 12px;margin-top:5px;background:white}
 .toggle{gap:8px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;margin:0}

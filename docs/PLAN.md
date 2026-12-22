@@ -31,6 +31,6 @@ Add providers, routing, additional repositories or reporting only as needed. Kee
 
 - An optional local browser dashboard shares the CLI's configuration, state and read-only checks. GitHub remains the review and approval interface. The dashboard cannot dispatch workers or change remote state.
 - Use uv for Python. Use one process and one active worker per project. Keep the provider protocol independent of App Server transport.
-- Keep live GitHub checks pending by user request. Configure the repository, bot and authorized usernames externally. Resolve `GITHUB_TOKEN` on demand in the trusted adapter. A future GitHub App can supply short-lived installation tokens and its own identity checks.
+- GitHub App installation authentication is verified on the dedicated test repository. Local configuration selects the App or environment token adapter. In the sandbox, request review from the configured human and count approvals and merges from GitHub users with current Write, Maintain or Admin access. Keep product decision authority separate. A live write trial and branch protection verification are still pending.
 - No default production model selection, target repository, bot, human list or credentials. Verify the user's choices before a live run. Default target test creation and execution to off.
 - The initial API for the sequential flow is for offline integration testing. No background service or remote-write CLI. Defer the live execution boundary until its isolation and policy enforcement can be demonstrated.

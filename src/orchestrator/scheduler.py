@@ -7,31 +7,19 @@ from pathlib import Path
 from . import requirements, workspace
 from .config import Config, Validation
 from .github import GitHub
-from .providers.base import Provider, Request, Result
+from .providers.base import Paused, Provider, Request, Result
 from .state import State
-
-
-class Paused(RuntimeError):
-    pass
 
 
 Publisher = Callable[[Path, str, str], Awaitable[None]]
 Validator = Callable[[Path, Validation], Awaitable[str]]
 
 
-class Scheduler:
-    def __init__(self, config: Config, state: State, github: GitHub,
-                 providers: dict[str, Provider], worktrees: Path, publish: Publisher,
-                 validate: Validator | None = None):
+class Runner:
+    def __init__(self, config: Config, state: State, providers: dict[str, Provider]):
         self.config = config
         self.state = state
-        self.github = github
         self.providers = providers
-        self.worktrees = worktrees.resolve()
-        self.publish = publish
-        self.validate = validate
-        if self.worktrees.is_relative_to(config.path) or config.github != github.settings:
-            raise ValueError("Invalid project boundary")
 
     async def check(self, provider: Provider):
         if self.state.paused:
@@ -68,6 +56,18 @@ class Scheduler:
             raise ValueError("Expected structured output")
         self.state.record(issue, role, session=session)
         return result
+
+class Scheduler(Runner):
+    def __init__(self, config: Config, state: State, github: GitHub,
+                 providers: dict[str, Provider], worktrees: Path, publish: Publisher,
+                 validate: Validator | None = None):
+        super().__init__(config, state, providers)
+        self.github = github
+        self.worktrees = worktrees.resolve()
+        self.publish = publish
+        self.validate = validate
+        if self.worktrees.is_relative_to(config.path) or config.github != github.settings:
+            raise ValueError("Invalid project boundary")
 
     async def once(self):
         if self.state.paused:
@@ -172,7 +172,7 @@ class Scheduler:
         row = self.state.task(number)
         pr = await self.github.pull(row["pr"])
         if (pr["number"] != row["pr"] or pr["state"] != "open" or pr["draft"] is not True
-                or pr["user"]["login"].lower() != self.config.github.bot.lower()
+                or pr["user"]["login"].lower() != self.github.bot.lower()
                 or pr["head"]["ref"] != row["branch"] or pr["head"]["sha"] != row["head"]
                 or pr["base"]["ref"] != self.config.base_branch or pr["base"]["sha"] != row["base"]
                 or pr["head"]["repo"]["full_name"].lower() != self.config.github.repository.lower()

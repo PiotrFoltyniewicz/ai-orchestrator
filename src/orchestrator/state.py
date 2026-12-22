@@ -45,6 +45,8 @@ class State:
         return self.db.execute("SELECT * FROM tasks WHERE issue=?", (issue,)).fetchone()
 
     def claim(self, issue: int) -> bool:
+        if type(issue) is not int or issue < 1:
+            raise ValueError("Expected a positive GitHub issue number")
         with self.db:
             result = self.db.execute("""
                 INSERT OR IGNORE INTO tasks(issue, phase, claimed)
@@ -55,6 +57,19 @@ class State:
                     AND tasks.base IS NULL AND NOT EXISTS(SELECT 1 FROM tasks WHERE claimed=1)
             """, (issue,))
             return result.rowcount == 1
+
+    def claim_preview(self) -> int:
+        """Local run IDs are negative and share the same single-worker constraint."""
+        with self.db:
+            row = self.db.execute("""
+                INSERT OR IGNORE INTO tasks(issue, phase, claimed)
+                SELECT coalesce((SELECT min(issue) FROM tasks WHERE issue<0), 0)-1,
+                       'planning', 1 FROM project WHERE paused=0
+                RETURNING issue
+            """).fetchone()
+            if not row:
+                raise RuntimeError("Project paused or a worker already has a claim")
+            return row[0]
 
     def record(self, issue: int, phase: str, *, release: bool = False,
                session: str | None = None, **fields):

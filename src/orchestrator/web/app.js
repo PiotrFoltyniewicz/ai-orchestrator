@@ -57,20 +57,33 @@ function view(edit) {
 
 $("#overviewTab").onclick = $("#cancel").onclick = () => view(false);
 $("#settingsTab").onclick = $("#setup").onclick = () => view(true);
-$("#browse").onclick = async () => {
-  $("#browse").disabled = true;
-  $("#folderError").hidden = true;
+async function browse(button, action, input, errorBox) {
+  button.disabled = true;
+  errorBox.hidden = true;
   try {
-    const result = await api("browse");
+    const result = await api(action);
     if (result.path && !$("#preferences").hidden) {
-      field("path").value = result.path;
+      input.value = result.path;
       dirty = true;
     }
   } catch (error) {
-    $("#folderError").textContent = errorText(error);
-    $("#folderError").hidden = false;
-  } finally { $("#browse").disabled = false; }
-};
+    errorBox.textContent = errorText(error);
+    errorBox.hidden = false;
+  } finally { button.disabled = false; }
+}
+$("#browse").onclick = () => browse($("#browse"), "browse", field("path"), $("#folderError"));
+$("#browseKey").onclick = () => browse($("#browseKey"), "browse-key", field("keyPath"), $("#keyError"));
+
+function showAuth() {
+  const app = field("auth").value === "app";
+  $("#appFields").hidden = !app;
+  $("#envFields").hidden = app;
+  for (const key of ["appId", "clientId", "keyPath"]) field(key).disabled = !app;
+  field("bot").disabled = app;
+  field("bot").required = !app;
+  field("keyPath").required = app;
+}
+field("auth").onchange = showAuth;
 form.oninput = () => { dirty = true; };
 window.addEventListener("beforeunload", event => {
   if (dirty) { event.preventDefault(); event.returnValue = true; }
@@ -159,7 +172,8 @@ function render(next) {
     for (const name of ["git", "github"]) {
       $('[data-check="' + name + '"]').disabled = !cfg;
       message($("#" + name + "Result"), !cfg ? "Set up a project first" :
-        name === "git" ? "Check branch and working tree" : "Check bot permissions · Read only");
+        name === "git" ? "Check branch and working tree" :
+          cfg.github.authentication === "app" ? "Check App installation · Read only" : "Check bot permissions · Read only");
     }
     message($("#codexResult"), "Check login, models and quota");
   }
@@ -221,13 +235,19 @@ function fillForm() {
     field("branch").value = cfg.project.base_branch;
     field("owner").value = cfg.github.owner;
     field("repo").value = cfg.github.name;
-    field("bot").value = cfg.github.bot;
+    field("auth").value = cfg.github.authentication;
+    field("appId").value = cfg.github.app_id || "";
+    field("clientId").value = cfg.github.client_id || "";
+    field("keyPath").value = cfg.github.private_key_path || "";
+    field("bot").value = cfg.github.bot || "";
+    field("reviewPolicy").value = cfg.github.review_policy;
     field("reviewers").value = cfg.github.authorized_reviewers.join(", ");
     field("reserve").value = cfg.budget.reserve_percent;
     field("buffer").value = cfg.budget.safety_buffer_percent;
     field("generate").checked = cfg.validation.generate_tests;
     field("execute").checked = cfg.validation.run_tests;
   }
+  showAuth();
   for (const role of roles) {
     field(role + "_model").value = cfg?.agents[role].model || "";
     field(role + "_reasoning").value = cfg?.agents[role].reasoning || (role === "developer" ? "medium" : "high");
@@ -246,10 +266,22 @@ function values() {
       throw new Error("Choose a supported model and reasoning effort for " + role + ".");
     agents[role] = {model, reasoning, provider: state.settings?.agents[role].provider || "codex"};
   }
+  const github = {owner: read("owner"), name: read("repo"), authentication: read("auth"),
+    review_policy: read("reviewPolicy"),
+    authorized_reviewers: read("reviewers").split(",").map(s => s.trim()).filter(Boolean)};
+  if (github.authentication === "app") {
+    if (!read("appId") && !read("clientId")) throw new Error("Enter an App ID or Client ID.");
+    if (read("appId")) github.app_id = Number(read("appId"));
+    if (read("clientId")) github.client_id = read("clientId");
+    github.private_key_path = read("keyPath");
+    if (!/\.pem$/i.test(github.private_key_path) || github.private_key_path.includes("-----"))
+      throw new Error("Choose a .pem path. Never paste the private key.");
+  } else {
+    github.bot = read("bot");
+  }
   return {
     project: {path: read("path"), base_branch: read("branch")},
-    github: {owner: read("owner"), name: read("repo"), bot: read("bot"), authentication: "env",
-             authorized_reviewers: read("reviewers").split(",").map(s => s.trim()).filter(Boolean)},
+    github,
     agents,
     budget: {reserve_percent: Number(read("reserve")), safety_buffer_percent: Number(read("buffer"))},
     validation: {generate_tests: field("generate").checked, run_tests: field("execute").checked}
@@ -292,9 +324,18 @@ async function check(action) {
     } else {
       const approvals = result.required_approvals === null ? "Approval rules unknown" :
         result.required_approvals + (result.required_approvals === 1 ? " approval required" : " approvals required");
-      const flags = [result.protected ? "Protected" : "Unprotected", approvals,
-        result.issues_enabled ? "Issues enabled" : "Issues disabled", "Writes unverified"];
-      message(target, flags.join(" · "));
+      const missing = result.app?.missing_write_permissions || [];
+      const flags = [result.bot, result.protected ? "Protected" : "Unprotected", approvals,
+        result.issues_enabled ? "Issues enabled" : "Issues disabled"];
+      if (result.app) {
+        flags.push(missing.length ? "Missing write access to " + missing.join(", ") :
+          "App grants confirmed");
+      }
+      for (const [login, role] of Object.entries(result.reviewer_roles || {})) {
+        flags.push(login + " (" + role + ")");
+      }
+      flags.push("Writes untested");
+      message(target, flags.filter(Boolean).join(" · "));
     }
   } catch (error) {
     if (state?.revision !== revision) return;

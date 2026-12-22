@@ -1,13 +1,12 @@
 """Trusted GitHub boundary. Only the injected test transport handles writes today."""
 
 import asyncio
-import http.client
-import json
 import os
 from typing import Protocol
 from urllib.parse import quote, urlencode
 
 from .config import GitHubSettings
+from .github_auth import GitHubError, Installation, request_json
 
 
 LIFECYCLE = {"ai:" + phase for phase in (
@@ -35,6 +34,8 @@ class EnvironmentToken:
 
 
 def credentials_for(settings: GitHubSettings) -> Credentials:
+    if settings.authentication == "app":
+        return Installation(settings)
     if settings.authentication == "env":
         return EnvironmentToken()
     raise ValueError("Unsupported GitHub authentication method")
@@ -42,12 +43,6 @@ def credentials_for(settings: GitHubSettings) -> Credentials:
 
 class Transport(Protocol):
     async def request(self, method: str, path: str, body: dict | None = None): ...
-
-
-class GitHubError(RuntimeError):
-    def __init__(self, status: int):
-        super().__init__(f"GitHub HTTP {status}")
-        self.status = status
 
 
 class ReadOnlyAPI:
@@ -60,18 +55,7 @@ class ReadOnlyAPI:
         return await asyncio.to_thread(self._get, path)
 
     def _get(self, path: str):
-        authorization = "Bearer " + self.credentials.token()
-        conn = http.client.HTTPSConnection("api.github.com", timeout=20)
-        try:
-            conn.request("GET", path, headers={
-                "User-Agent": "ai-orchestrator", "Accept": "application/vnd.github+json",
-                "Authorization": authorization})
-            response = conn.getresponse()
-            if response.status != 200:
-                raise GitHubError(response.status)
-            return json.load(response)
-        finally:
-            conn.close()
+        return request_json(self.credentials.token(), path)
 
 
 class GitHub:
@@ -84,6 +68,14 @@ class GitHub:
     async def verify_identity(self):
         await self.credentials.verify(self.api, self.settings)
 
+    @property
+    def bot(self) -> str:
+        if isinstance(self.credentials, Installation):
+            if not self.credentials.login:
+                raise RuntimeError("GitHub App identity has not been verified")
+            return self.credentials.login
+        return self.settings.bot
+
     async def inspect(self, branch: str) -> dict:
         await self.verify_identity()
         repo = await self.api.request("GET", self.root)
@@ -95,12 +87,22 @@ class GitHub:
             rules = await self.api.request("GET", path + "/protection")
             review = rules.get("required_pull_request_reviews") or {}
             required = review.get("required_approving_review_count", 0)
+            dismiss = review.get("dismiss_stale_reviews", False)
         except GitHubError as error:
             if error.status not in (403, 404):
                 raise
             required = None
-        return {"issues_enabled": repo["has_issues"], "permissions": repo.get("permissions"),
+            dismiss = None
+        app = self.credentials.info if isinstance(self.credentials, Installation) else None
+        reviewers = {}
+        if self.settings.review_policy == "repository_write":
+            for login in self.settings.authorized_reviewers:
+                reviewers[login] = await self.repository_role(login)
+        return {"bot": self.bot, "app": app, "issues_enabled": repo["has_issues"],
+                "reviewer_roles": reviewers,
+                "permissions": app["permissions"] if app else repo.get("permissions"),
                 "protected": metadata["protected"], "required_approvals": required,
+                "dismiss_stale_reviews": dismiss,
                 "write_capabilities_verified": False}
 
     async def pages(self, path: str, **filters):
@@ -186,19 +188,51 @@ class GitHub:
         await self.api.request("POST", f"{self.root}/pulls/{pr['number']}/requested_reviewers",
                                {"reviewers": list(self.settings.authorized_reviewers)})
 
-    def human(self, actor: dict) -> bool:
-        return (actor.get("type") == "User"
-                and actor["login"].lower() in self.settings.authorized_reviewers)
+    async def repository_role(self, login: str, user_id: int | None = None) -> str:
+        path = f"{self.root}/collaborators/{quote(login, safe='')}/permission"
+        try:
+            response = await self.api.request("GET", path)
+        except GitHubError as error:
+            if error.status == 404:
+                return "none"
+            raise
+        user = response.get("user") or {}
+        if (user.get("type") != "User" or user.get("login", "").lower() != login.lower()
+                or (user_id is not None and user.get("id") != user_id)):
+            return "none"
+        # GitHub maps Maintain to Write and Triage to Read in the permission field.
+        permission = response.get("permission", "none")
+        if permission == "write" and response.get("role_name") == "maintain":
+            return "maintain"
+        return permission
+
+    async def human(self, actor: dict) -> bool:
+        login = actor.get("login", "").lower()
+        if actor.get("type") != "User" or not login or login == self.bot.lower():
+            return False
+        if self.settings.review_policy == "listed":
+            return login in self.settings.authorized_reviewers
+        if type(actor.get("id")) is not int:
+            return False
+        return await self.repository_role(login, actor["id"]) in ("write", "maintain", "admin")
 
     async def human_merge(self, pr: dict, reviewed: str) -> bool:
-        if (not pr["merged"] or pr["head"]["sha"] != reviewed
-                or not self.human(pr.get("merged_by") or {})):
+        if (pr["merged"] is not True or pr["head"]["sha"] != reviewed
+                or not await self.human(pr.get("merged_by") or {})):
             return False
         decisions = {}
         async for page in self.pages(f"/pulls/{pr['number']}/reviews"):
             for review in page:
                 actor = review.get("user") or {}
-                if (self.human(actor) and review["commit_id"] == reviewed
+                if (actor.get("login") and review["commit_id"] == reviewed
                         and review["state"] in ("APPROVED", "DISMISSED", "CHANGES_REQUESTED")):
-                    decisions[actor["login"].lower()] = review["state"]
-        return "APPROVED" in decisions.values() and "CHANGES_REQUESTED" not in decisions.values()
+                    decisions[actor["login"].lower()] = actor, review["state"]
+        approved = False
+        for login, (actor, decision) in decisions.items():
+            if decision == "DISMISSED" or login == pr["user"]["login"].lower():
+                continue
+            if await self.human(actor):
+                if decision == "CHANGES_REQUESTED":
+                    return False
+                approved = True
+        return approved

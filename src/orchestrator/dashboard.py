@@ -20,13 +20,14 @@ import yaml
 from .config import Config, parse
 from .controls import check_repository, inspect_codex, project_state
 from .github import GitHub, GitHubError
+from .preview import details, preview
 
 
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/branch.svg": ("branch.svg", "image/svg+xml")}
 
 
-def choose_folder() -> str:
+def choose_folder(*, key: bool = False) -> str:
     # Run a fixed picker in its own UI thread without inheriting credentials.
     if sys.platform == "win32":
         exe = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -42,19 +43,36 @@ if ($picker.ShowDialog() -eq 'OK') {
 }
 $picker.Dispose()
 """
+        if key:
+            script = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$picker = New-Object System.Windows.Forms.OpenFileDialog
+$picker.Title = 'Select GitHub App private key'
+$picker.Filter = 'PEM files (*.pem)|*.pem'
+if ($picker.ShowDialog() -eq 'OK') {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    ConvertTo-Json -InputObject $picker.FileName -Compress
+}
+$picker.Dispose()
+"""
         command = [str(exe), "-NoProfile", "-STA", "-Command", script]
     else:
         script = """
 import json
+import sys
 import tkinter as tk
 from tkinter import filedialog
 root = tk.Tk()
 root.withdraw()
 root.attributes("-topmost", True)
-print(json.dumps(filedialog.askdirectory(parent=root, title="Select Git checkout", mustexist=True)))
+choice = (filedialog.askopenfilename(parent=root, title="Select GitHub App private key",
+                                    filetypes=[("PEM files", "*.pem")]) if sys.argv[1] == "key"
+          else filedialog.askdirectory(parent=root, title="Select Git checkout", mustexist=True))
+print(json.dumps(choice))
 root.destroy()
 """
-        command = [sys.executable, "-I", "-c", script]
+        command = [sys.executable, "-I", "-c", script, "key" if key else "folder"]
     allowed = {"SYSTEMROOT", "WINDIR", "PATH", "USERPROFILE", "HOME", "TEMP", "TMP",
                "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"}
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
@@ -62,13 +80,13 @@ root.destroy()
         result = subprocess.run(command, env=env, capture_output=True, check=True, timeout=300)
         return json.loads(result.stdout) if result.stdout.strip() else ""
     except (subprocess.SubprocessError, OSError, ValueError):
-        raise RuntimeError("Folder picker unavailable. Paste your local path instead.") from None
+        raise RuntimeError("Picker unavailable. Paste your local path instead.") from None
 
 
 def settings(config: Config) -> dict:
     return {
         "project": {"path": str(config.path), "base_branch": config.base_branch},
-        "github": asdict(config.github),
+        "github": {k: v for k, v in asdict(config.github).items() if v is not None},
         "agents": {role: asdict(agent) for role, agent in config.agents.items()},
         "budget": {"reserve_percent": config.budget.reserve,
                    "safety_buffer_percent": config.budget.buffer},
@@ -134,8 +152,21 @@ class Dashboard:
                 return {**state, "settings": settings(cfg), "revision": revision}
         if action == "browse":
             return {"path": choose_folder()}
+        if action == "browse-key":
+            return {"path": choose_folder(key=True)}
         if action == "codex":
             return asyncio.run(inspect_codex(cfg))
+        if cfg and action == "preview":
+            if payload.get("confirm") is not True:
+                raise ValueError("Confirm subscription use for this local preview")
+            return asyncio.run(preview(cfg, self.db, payload["task"], payload["files"]))
+        if cfg and action == "preview-details":
+            number = payload["issue"]
+            tasks = project_state(cfg, self.db, "status")["tasks"]
+            for task in tasks:
+                if task["issue"] == number:
+                    return {**task, **details(self.db, number)}
+            raise ValueError("Unknown preview")
         if cfg and action == "git":
             return asyncio.run(check_repository(cfg))
         if cfg and action == "github":
@@ -194,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Expected an object")
             result = self.server.app.dispatch(self.path[5:], payload)
         except GitHubError as error:
-            message = f"GitHub returned HTTP {error.status}. Check the repository and token access."
+            message = f"{error}. Check the repository, identity and installation permissions."
         except (ValueError, RuntimeError) as error:
             message = str(error) if type(error) in (ValueError, RuntimeError) else "Check failed"
         except FileNotFoundError:

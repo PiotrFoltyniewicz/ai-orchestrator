@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 
-async def git(path: Path, *args: str) -> str:
+async def git(path: Path, *args: str, strip: bool = True) -> str:
     allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE"}
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file")
@@ -23,7 +23,8 @@ async def git(path: Path, *args: str) -> str:
         raise
     if process.returncode:
         raise RuntimeError(f"Git operation failed ({args[0]})")
-    return stdout.decode("utf-8").rstrip("\n")
+    text = stdout.decode("utf-8")
+    return text.rstrip("\n") if strip else text
 
 
 async def baseline(path: Path, branch: str) -> str:

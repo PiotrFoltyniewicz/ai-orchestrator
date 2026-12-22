@@ -3,12 +3,17 @@
 import asyncio
 import json
 import os
+import tempfile
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import time
+from time import monotonic, time
 
 from orchestrator.budget import Budget, Usage, Window
+from orchestrator.edits import apply_edits, snapshot
+from orchestrator.workspace import git
+from .base import Paused, Request, Result
+from . import roles
 
 
 def parse_limits(data: dict, observed: float) -> Usage:
@@ -46,6 +51,7 @@ class AppServer:
         self.sequence = 0
         self.pending = deque()
         self.updates = 0
+        self.last_usage = None
 
     async def send(self, message: dict):
         self.process.stdin.write(json.dumps(message).encode() + b"\n")
@@ -92,7 +98,8 @@ class AppServer:
     async def usage(self) -> Usage:
         observed = time()
         data = await self.call("account/rateLimits/read", excludeResetCreditDetails=True)
-        return parse_limits(data, observed)
+        self.last_usage = parse_limits(data, observed)
+        return self.last_usage
 
     async def probe_turn(self, model: dict, *, interrupt: bool) -> str:
         """Only fixed input in an empty directory. Never run a target worker here."""
@@ -105,14 +112,22 @@ class AppServer:
                 or sandbox.get("networkAccess", False) is not False):
             raise RuntimeError("Unexpected thread configuration")
         thread = session["thread"]["id"]
-        budget = Budget()
-        reason = budget.block_reason(await self.usage(), in_flight=1)
-        if reason:
-            raise RuntimeError(reason)
         schema = {"type": "object", "properties": {"result": {"type": "string"}},
                   "required": ["result"], "additionalProperties": False}
         prompt = 'Return {"result":"ok"} only. Do not use any tools or access files.'
         effort = model["supportedReasoningEfforts"][0]["reasoningEffort"]
+        result = await self.turn(thread, selected, effort, prompt, schema, Budget(), 10, 90, interrupt)
+        if interrupt:
+            return "interrupted"
+        if result != {"result": "ok"}:
+            raise RuntimeError("Unexpected probe result")
+        return "structured output verified"
+
+    async def turn(self, thread: str, selected: str, effort: str, prompt: str, schema: dict,
+                   budget: Budget, poll: int, timeout: int, interrupt: bool = False) -> dict:
+        reason = budget.block_reason(await self.usage(), in_flight=1)
+        if reason:
+            raise Paused(reason)
         started = await self.call("turn/start", threadId=thread, model=selected, effort=effort,
                                   serviceTierForTurn="default", outputSchema=schema,
                                   input=[{"type": "text", "text": prompt}])
@@ -122,17 +137,17 @@ class AppServer:
             if interrupt:
                 await self.call("turn/interrupt", threadId=thread, turnId=turn)
                 cancelled = True
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(timeout):
                 result = None
-                next_poll = time() + 10
+                next_poll = monotonic() + poll
                 while True:
-                    if not cancelled and time() >= next_poll:
+                    if not cancelled and monotonic() >= next_poll:
                         reason = budget.block_reason(await self.usage(), in_flight=1)
                         if reason:
-                            raise RuntimeError(reason)
-                        next_poll = time() + 10
+                            raise Paused(reason)
+                        next_poll = monotonic() + poll
                     try:
-                        async with asyncio.timeout(10):
+                        async with asyncio.timeout(poll if cancelled else max(.01, next_poll - monotonic())):
                             msg = self.pending.popleft() if self.pending else await self.receive()
                     except TimeoutError:
                         continue
@@ -147,30 +162,94 @@ class AppServer:
                             result = item["text"]
                     if msg["method"] == "turn/completed" and params["turn"]["id"] == turn:
                         status = params["turn"]["status"]
+                        cancelled = True  # Terminal event. Never interrupt a completed turn.
                         if interrupt and status == "interrupted":
-                            return status
+                            return {}
                         if not interrupt and status == "completed" and result:
-                            if json.loads(result) == {"result": "ok"}:
-                                return "structured output verified"
-                        raise RuntimeError("Unexpected probe result")
+                            return json.loads(result)
+                        raise RuntimeError("Codex did not complete with structured output")
         except BaseException:
             if not cancelled:
                 await self.call("turn/interrupt", threadId=thread, turnId=turn)
             raise
 
 
+class CodexProvider:
+    """One tool-free session per role. No access to the Git checkout or credentials."""
+
+    def __init__(self, rpc: AppServer, catalog: list[dict], paths: tuple[str, ...],
+                 budget: Budget, poll: int):
+        self.rpc = rpc
+        self.catalog = {m["id"]: m for m in catalog}
+        self.paths = paths
+        self.budget = budget
+        self.poll = poll
+        self.active = False
+
+    async def usage(self):
+        # During a turn the single stdio reader polls and handles sparse notifications.
+        return self.rpc.last_usage if self.active else await self.rpc.usage()
+
+    async def execute(self, request: Request) -> Result:
+        if self.active:
+            raise RuntimeError("One simultaneous turn is supported")
+        agent = request.agent
+        model = self.catalog.get(agent.model)
+        if not model or agent.reasoning not in {e["reasoningEffort"] for e in model["supportedReasoningEfforts"]}:
+            raise ValueError("Unsupported role model or effort")
+        ref = await git(request.workspace, "rev-parse", "HEAD")
+        files = await snapshot(request.workspace, ref, self.paths)
+        payload = {"task": request.context, "files": files, "editable": self.paths,
+                   "generate_tests": request.validation.generate_tests,
+                   "run_tests": request.validation.run_tests}
+        self.active = True
+        try:
+            session = await self.rpc.call(
+                "thread/start", model=model["model"], ephemeral=True, isolatedDynamicTools=True,
+                dynamicTools=[], environments=[], sandbox="read-only", approvalPolicy="never",
+                allowProviderModelFallback=False, baseInstructions=roles.BASE,
+                developerInstructions=roles.PROMPTS[request.role])
+            if (session.get("isolatedDynamicTools") is not True or session.get("instructionSources")
+                    or session["modelProvider"] != "openai" or session["model"] != model["model"]
+                    or session["approvalPolicy"] != "never" or session["sandbox"]["type"] != "readOnly"
+                    or session["sandbox"].get("networkAccess", False) is not False):
+                raise RuntimeError("Codex could not confirm isolated execution")
+            thread = session["thread"]["id"]
+            output = await self.rpc.turn(thread, model["model"], agent.reasoning,
+                                         json.dumps(payload, ensure_ascii=False), roles.SCHEMAS[request.role],
+                                         self.budget, self.poll, request.timeout_seconds)
+            roles.validate(request.role, output)
+            if request.writable:
+                if await git(request.workspace, "rev-parse", "HEAD") != ref:
+                    raise RuntimeError("Worktree head changed")
+                apply_edits(request.workspace, self.paths, files, output.pop("files"))
+            return Result(thread, output)
+        finally:
+            self.active = False
+
+
 @asynccontextmanager
-async def connect(cwd: Path):
+async def isolated_provider(config, paths):
+    with tempfile.TemporaryDirectory() as empty:
+        async with connect(Path(empty), isolated=True) as rpc:
+            yield CodexProvider(rpc, await rpc.models(), paths, config.budget, config.execution.poll_seconds)
+
+
+@asynccontextmanager
+async def connect(cwd: Path, *, isolated: bool = False):
     allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "USERPROFILE",
                "HOME", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "CODEX_HOME"}
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    restrictions = ["--disable", "hooks", "--disable", "apps", "--disable", "shell_tool"] if isolated else []
     process = await asyncio.create_subprocess_exec(
         "codex", "app-server", "--stdio", "--forced-login-method", "chatgpt",
+        *restrictions,
         cwd=cwd, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, limit=8 * 1024 * 1024)
     try:
         rpc = AppServer(process)
-        await rpc.call("initialize", clientInfo={"name": "ai_orchestrator", "version": "0.1.0"})
+        await rpc.call("initialize", clientInfo={"name": "ai_orchestrator", "version": "0.1.0"},
+                       capabilities={"experimentalApi": isolated})
         await rpc.send({"method": "initialized"})
         account = (await rpc.call("account/read", refreshToken=False)).get("account")
         if not account or account.get("type") != "chatgpt":

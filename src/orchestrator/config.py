@@ -11,16 +11,40 @@ from .budget import Budget
 class GitHubSettings:
     owner: str
     name: str
-    bot: str
-    authorized_reviewers: tuple[str, ...]
+    bot: str = ""
+    authorized_reviewers: tuple[str, ...] = ()
     authentication: str = "env"
+    app_id: int | None = None
+    client_id: str | None = None
+    private_key_path: str | None = None
+    review_policy: str = "listed"
 
     def __post_init__(self):
-        if self.authentication != "env":
-            raise ValueError("Only env authentication is implemented")
+        if self.review_policy not in ("listed", "repository_write"):
+            raise ValueError("Invalid human review policy")
+        if self.authentication == "app":
+            if self.bot:
+                raise ValueError("GitHub App identity is discovered automatically")
+            if self.app_id is None and not self.client_id:
+                raise ValueError("Provide the GitHub App ID or Client ID")
+            if self.app_id is not None and (type(self.app_id) is not int or self.app_id <= 0):
+                raise ValueError("App ID must be a positive number")
+            if self.client_id is not None and not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", self.client_id):
+                raise ValueError("Invalid GitHub App Client ID")
+            key = self.private_key_path
+            if (not isinstance(key, str) or not key.lower().endswith(".pem")
+                    or not Path(key).is_absolute() or key.startswith(("//", "\\\\"))
+                    or any(c in key for c in ("\r", "\n", "-----BEGIN"))):
+                raise ValueError("Select the absolute path of a local .pem file")
+        elif self.authentication != "env" or any(
+                v is not None for v in (self.app_id, self.client_id, self.private_key_path)):
+            raise ValueError("Use app or env authentication with matching settings")
         if not isinstance(self.authorized_reviewers, (tuple, list)) or not self.authorized_reviewers:
             raise ValueError("Configure authorized human reviewers")
-        for login in (self.owner, self.bot, *self.authorized_reviewers):
+        users = [self.owner, *self.authorized_reviewers]
+        if self.authentication == "env":
+            users.append(self.bot)
+        for login in users:
             if not isinstance(login, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", login):
                 raise ValueError("Invalid GitHub username")
         if not re.fullmatch(r"[a-zA-Z0-9_.-]+", self.name) or self.name in (".", ".."):
@@ -110,6 +134,10 @@ def _parse(raw: dict, path: Path) -> Config:
             or ".." in branch or branch.startswith("ai/issue-")):
         raise ValueError("Invalid project settings or reserved base branch")
     github = GitHubSettings(**raw.pop("github"))
+    if github.private_key_path:
+        key = Path(github.private_key_path).resolve()
+        if key.is_relative_to(checkout) or key.is_relative_to(Path.cwd().resolve()):
+            raise ValueError("Keep the GitHub App private key outside both repositories")
     agents = {name: Agent(**settings) for name, settings in raw.pop("agents").items()}
     if set(agents) != {"architect", "developer", "reviewer"}:
         raise ValueError("Configure architect, developer and reviewer")
