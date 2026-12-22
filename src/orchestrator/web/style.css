@@ -1,0 +1,124 @@
+:root{--ink:#172a2a;--sub:#607270;--line:#dce5e3;--accent:#007c64;--green:#006b56;
+ font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f6f8f8}
+*{box-sizing:border-box}
+[hidden],.symbols{display:none!important}
+body,h1,h2,h3,p{margin:0}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.solid{fill:currentColor;stroke:none}
+.wrap{width:min(1100px,92%);margin:auto}
+header{background:white;border-bottom:1px solid var(--line)}
+.bar,.brand,nav,button,.local,.title,.row,.service,.actions,.limits,.save,.toggle,.empty{display:flex;align-items:center}
+.bar{height:72px;gap:52px}
+.brand{font-size:20px;letter-spacing:-.7px;font-weight:700;gap:10px}
+.brand span,.tile{display:grid;place-items:center;border-radius:10px}
+.brand span{background:var(--accent);color:white;width:34px;height:34px}
+.brand svg,.tile svg{width:22px;height:22px}
+nav{height:100%;gap:26px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid #d0dcda;border-radius:8px;cursor:pointer;background:white;font-size:14px;
+ font-weight:600;gap:8px;padding:8px 15px;justify-content:center;box-shadow:0 1px 2px #11333308;
+ transition:background .15s,border-color .15s}
+button:hover:enabled{background:#f0f7f5;border-color:#aec6bf}
+button:disabled{background:#f7f9f9;color:#899694;cursor:default;border-color:#e4e9e9;box-shadow:none}
+button:focus-visible,input:focus-visible{outline:3px solid #68d7bb;outline-offset:2px}
+nav button,nav button:hover:enabled{color:var(--sub);padding:3px 1px 0;height:100%;
+ background:none;box-shadow:none;border:0;border-bottom:3px solid transparent;border-radius:0}
+nav button[aria-current],nav button[aria-current]:hover{color:var(--green);border-color:var(--accent)}
+nav button:hover:enabled{color:var(--accent)}
+.local{margin-left:auto;gap:9px;font-size:13px;font-weight:500;color:#526561}
+.local i{width:8px;height:8px;border-radius:50%;background:#12a67d;box-shadow:0 0 0 4px #e3f7ef}
+main{padding:30px 0 60px}
+h1{font-size:30px;letter-spacing:-1px}
+h2{font-size:18px;letter-spacing:-.35px;font-weight:650}
+h3{font-size:15px;font-weight:600}
+p,.hint{font-size:14px;color:var(--sub);overflow-wrap:anywhere}
+.title,.row,.save{justify-content:space-between;gap:12px}
+.title{margin-bottom:20px}
+.hero,.panel{border:1px solid var(--line);border-radius:16px;background:white;box-shadow:0 2px 3px #153d3304}
+.hero{position:relative;overflow:hidden;padding:28px 32px;min-height:210px;
+ background:linear-gradient(110deg,#f0fcf8,#e3f8f0 70%,#d1f6e8);border-color:#bfe7d9}
+.hero>div{position:relative;z-index:1;width:60%;overflow-wrap:anywhere}
+.hero img{height:100%;width:45%;position:absolute;right:0;top:0;object-fit:cover;object-position:center}
+.eyebrow{display:block;color:var(--green);font-size:11.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.hero h2{line-height:1.25;font-size:26px;letter-spacing:-.8px;margin:6px 0 7px}
+.hero p{font-size:15px;color:#425f58}
+.actions{margin-top:22px;gap:10px;flex-wrap:wrap}
+.primary{color:white;background:var(--accent);border-color:var(--green);padding:10px 18px}
+.primary:hover:enabled{background:#005e4b;border-color:#005e4b}
+.columns{display:grid;grid-template-columns:1.38fr 1fr;gap:20px;margin:20px 0}
+.panel{padding:22px 26px;min-width:0}
+.connections{padding-bottom:10px}
+.connections h2{margin-bottom:6px}
+.service{gap:14px;padding:16px 0;min-height:80px}
+.service+.service{border-top:1px solid #e8eeed}
+.service>div{min-width:0}
+.service button{margin-left:auto;padding:6px 15px;font-size:13px}
+.tile{width:42px;height:42px;flex-shrink:0}
+.git{background:#fff1e0;color:#b56a1c}
+.codex{background:#e8f6f1;color:var(--accent)}
+.github{background:#eff1f5;color:#283544}
+.quota{display:flex;flex-direction:column}
+.badge{font-size:12px;font-weight:600;background:#f0f3f4;color:#596b69;border-radius:6px;padding:4px 9px;white-space:nowrap;vertical-align:middle}
+#windows{flex:1;display:grid;align-content:center;gap:12px;padding:16px 0}
+.idle{text-align:center}
+.idle svg{display:block;margin:0 auto 12px;width:127px;height:68px;stroke-width:10}
+.idle h3{margin:0 0 3px}
+.limits{border-top:1px solid var(--line);padding-top:16px;justify-content:space-between;font-size:13px;color:var(--sub);gap:8px}
+.limits b{color:var(--ink);margin-left:5px}
+meter{width:100%;height:13px;accent-color:var(--accent)}
+meter::-webkit-meter-optimum-value{background:var(--accent)}
+#count{margin-left:5px}
+.hint{font-size:13px}
+.empty{justify-content:center;gap:16px;padding:26px 0 14px}
+.empty svg{width:34px;height:34px;stroke-width:1.5;color:#7b9390}
+.scroll{overflow:auto}
+table{width:100%;font-size:14px;text-align:left;border-collapse:collapse;margin-top:12px}
+th,td{padding:10px 12px;border-top:1px solid var(--line)}
+td{overflow-wrap:anywhere;max-width:250px}
+th{font-size:13px;color:var(--sub);font-weight:600}
+#preferences{max-width:840px;margin:auto}
+form .panel{margin-bottom:18px;padding:24px 28px}
+.fields,.role{display:grid;gap:16px 22px;grid-template-columns:1fr 1fr;margin-top:18px}
+.wide{grid-column:1/-1}
+form p{margin-top:12px}
+label{font-size:14px;font-weight:600;min-width:0}
+input:not([type=checkbox]){width:100%;display:block;font-weight:400;border:1px solid #c9d6d3;border-radius:7px;
+ padding:9px 12px;margin-top:5px;background:white}
+.toggle{gap:8px}
+input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;margin:0}
+.role{grid-template-columns:1.5fr 1fr}
+.save{padding:4px 0}
+.picker{display:flex;align-items:end;gap:12px}
+.picker label{flex:1}
+.picker button{padding:9px 14px}
+input{scroll-margin:20px}
+.save button{flex-shrink:0}
+.save p{margin:0}
+#notice{border-radius:10px;background:#fff0eb;padding:14px 18px;margin-bottom:16px}
+#notice,.error{color:#aa3c27}
+.success{color:var(--green)}
+@media(max-width:850px){
+ .columns{grid-template-columns:1fr}
+ .hero img{width:40%;object-fit:contain}
+ .bar{gap:25px}
+}
+@media(max-width:660px){
+ .bar{height:auto;flex-wrap:wrap;gap:10px;padding-top:14px}
+ nav{order:3;width:100%;height:46px;gap:18px}
+ main{padding-top:18px}
+ h1{font-size:24px}
+ .title{margin-bottom:14px}
+ .hero,.panel,form .panel{padding:20px}
+ .hero>div{width:auto}
+ .hero img{display:none}
+ .hero h2{font-size:23px}
+ .columns{gap:14px;margin:14px 0}
+ .service{gap:10px}
+ .service button{padding:6px 10px}
+ .service p,.hint,.local{font-size:12px}
+ .tile{width:35px;height:35px}
+ .connections{padding-bottom:6px}
+ .fields,.role{grid-template-columns:1fr;gap:12px}
+ .history .row{flex-wrap:wrap}
+ .empty{justify-content:start}
+}

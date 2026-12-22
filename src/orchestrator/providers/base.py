@@ -1,0 +1,34 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from orchestrator.budget import Usage
+from orchestrator.config import Agent, Validation
+
+
+@dataclass(frozen=True)
+class Request:
+    role: str
+    agent: Agent
+    workspace: Path
+    context: dict
+    validation: Validation
+    timeout_seconds: int
+
+    @property
+    def writable(self) -> bool:
+        return self.role == "developer"
+
+
+@dataclass(frozen=True)
+class Result:
+    session_id: str
+    output: dict
+
+
+class Provider(Protocol):
+    async def usage(self) -> Usage | None: ...
+
+    async def execute(self, request: Request) -> Result:
+        """Use a fresh session. On asyncio cancellation interrupt it and await shutdown."""
+        ...

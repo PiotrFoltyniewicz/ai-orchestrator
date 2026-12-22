@@ -1,0 +1,26 @@
+# Copy to config.local.yaml and replace the placeholders before live onboarding.
+project:
+  path: /path/to/checkout
+  base_branch: main
+github:
+  owner: OWNER
+  name: REPOSITORY
+  bot: BOT
+  authorized_reviewers: [REVIEWER]
+  authentication: env
+agents:
+  architect: {provider: codex, model: MODEL_ID, reasoning: high}
+  developer: {provider: codex, model: MODEL_ID, reasoning: medium}
+  reviewer: {provider: codex, model: MODEL_ID, reasoning: high}
+execution:
+  max_parallel_workers: 1
+  max_review_correction_rounds: 3
+  task_timeout_minutes: 30
+  poll_seconds: 10
+budget:
+  reserve_percent: 20
+  safety_buffer_percent: 5
+validation:
+  generate_tests: false
+  run_tests: false
+  commands: []

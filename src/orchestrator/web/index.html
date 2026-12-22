@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Orchestrator</title>
+  <link rel="icon" href="/branch.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5v1a5 5 0 0 1-5 5h-2a5 5 0 0 0-5 5"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+  <symbol id="reload" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8.3 8.3 0 1 0-1.6 6.2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 3h20"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="M8 8l-5 4 5 4m8-8 5 4-5 4m-3-12-2 16"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11m-11 6h11M3 6l1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5v14m8-14v14"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></symbol>
+</svg>
+<header><div class="wrap bar">
+  <div class="brand"><span><svg><use href="#branch"/></svg></span>Orchestrator</div>
+  <nav aria-label="Workspace">
+    <button id="overviewTab" aria-current="page"><svg><use href="#grid"/></svg>Overview</button>
+    <button id="settingsTab"><svg><use href="#sliders"/></svg>Project settings</button>
+  </nav>
+  <div class="local"><i></i>Local session</div>
+</div></header>
+<main class="wrap">
+  <div id="notice" role="alert" hidden></div>
+  <section id="overview">
+    <div class="title">
+      <h1>Overview</h1>
+      <button id="refresh"><svg><use href="#reload"/></svg>Refresh</button>
+    </div>
+    <section class="hero" id="project">
+      <div>
+        <span class="eyebrow" id="projectLabel">Getting started</span>
+        <h2 id="projectName">Set up your first project</h2>
+        <p id="projectInfo">Connect a local Git repository and choose your Codex models.</p>
+        <div class="actions">
+          <button class="primary" id="setup">Set up project<svg><use href="#arrow"/></svg></button>
+          <button id="pauseButton" hidden><svg><use href="#pause"/></svg><span>Pause</span></button>
+        </div>
+      </div>
+      <img src="/branch.svg" alt="">
+    </section>
+    <div class="columns">
+      <section class="panel connections">
+        <h2>Connections</h2>
+        <div class="service">
+          <span class="tile git"><svg><use href="#folder"/></svg></span>
+          <div><h3>Local repository</h3><p id="gitResult">Set up a project first</p></div>
+          <button data-check="git" aria-label="Check local repository" disabled>Check</button>
+        </div>
+        <div class="service">
+          <span class="tile codex"><svg><use href="#code"/></svg></span>
+          <div><h3>Codex</h3><p id="codexResult">Check login, models and quota</p></div>
+          <button data-check="codex" aria-label="Check Codex">Check</button>
+        </div>
+        <div class="service">
+          <span class="tile github"><svg viewBox="0 0 24 24" class="solid"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.61-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.46-1.11-1.46-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.82.09-.64.35-1.08.64-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.26-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02A9.6 9.6 0 0 1 12 6.82c.85 0 1.7.11 2.5.34 1.9-1.29 2.74-1.02 2.74-1.02.55 1.38.21 2.39.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.32.68.93.68 1.88v2.73c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg></span>
+          <div><h3>GitHub</h3><p id="githubResult">Set up a project first</p></div>
+          <button data-check="github" aria-label="Check GitHub permissions" disabled>Check</button>
+        </div>
+      </section>
+      <section class="panel quota">
+        <div class="row"><h2>Codex quota</h2><span class="badge" id="quotaStatus">Not checked</span></div>
+        <div id="windows" aria-live="polite"></div>
+        <div class="limits"><span>Reserve <b id="reserve">20%</b></span><span>Safety buffer <b id="buffer">5%</b></span></div>
+      </section>
+    </div>
+    <section class="panel history">
+      <div class="row"><h2>Task history <span class="badge" id="count">0</span></h2>
+        <span class="hint">Live dispatch disabled</span></div>
+      <div class="empty" id="empty"><svg><use href="#list"/></svg><div>
+        <h3>No tasks yet</h3><p>Recorded tasks and pull requests will appear here.</p>
+      </div></div>
+      <div class="scroll"><table hidden>
+        <thead><tr><th>Issue</th><th>Phase</th><th>Attempt</th><th>PR</th><th>Reviewed head</th><th>Updated (UTC)</th></tr></thead>
+        <tbody></tbody></table></div>
+    </section>
+  </section>
+  <section id="preferences" hidden>
+    <form id="settings">
+      <div class="title"><h1>Project settings</h1><button type="button" id="cancel">Cancel</button></div>
+      <section class="panel">
+        <h2>Repository</h2>
+        <div class="fields">
+          <div class="wide picker">
+            <label>Local checkout path<input name="path" placeholder="Path to your Git repository" required></label>
+            <button type="button" id="browse"><svg><use href="#folder"/></svg>Browse</button>
+          </div>
+          <label>GitHub owner<input name="owner" required></label>
+          <label>Repository name<input name="repo" required></label>
+          <label>Base branch<input name="branch" value="main" required></label>
+          <label>Bot username<input name="bot" required></label>
+          <label class="wide">Authorized reviewers<input name="reviewers" required placeholder="Comma-separated GitHub usernames"></label>
+        </div>
+        <p id="folderError" role="alert" class="error" hidden></p>
+        <p>GitHub checks use GITHUB_TOKEN from the launch environment. Keep the token out of this form.</p>
+      </section>
+      <section class="panel">
+        <div class="row"><h2>Codex models</h2><button type="button" data-check="codex">Load models</button></div>
+        <p id="catalogMessage" role="status">Load available models or enter their IDs. This check starts no model turns.</p>
+        <datalist id="models"></datalist>
+        <div id="roles"></div>
+      </section>
+      <section class="panel">
+        <h2>Budget and validation</h2>
+        <div class="fields">
+          <label>Reserve (%)<input type="number" name="reserve" min="0" max="99" value="20" required></label>
+          <label>Safety buffer (%)<input type="number" name="buffer" min="0" max="99" value="5" required></label>
+          <label class="toggle"><input type="checkbox" name="generate">Allow test generation</label>
+          <label class="toggle"><input type="checkbox" name="execute">Allow test execution</label>
+        </div>
+      </section>
+      <div class="save"><p id="saveMessage" role="alert">Settings are stored locally.</p>
+        <button class="primary">Save settings</button></div>
+    </form>
+  </section>
+</main>
+</body></html>
