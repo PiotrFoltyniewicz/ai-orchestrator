@@ -27,17 +27,21 @@ def request_json(token: str, path: str, *, grant: dict | None = None,
     """GET only, except for minting an installation token at GitHub's fixed endpoint."""
     if grant is not None and not re.fullmatch(r"/app/installations/[1-9][0-9]*/access_tokens", path):
         raise PermissionError("Invalid token endpoint")
+    return exchange(token, "POST" if grant else "GET", path, grant, operation)
+
+
+def exchange(token: str, method: str, path: str, body: dict | None, operation: str):
     conn = http.client.HTTPSConnection("api.github.com", timeout=20)
     try:
         headers = {"User-Agent": "ai-orchestrator", "Accept": "application/vnd.github+json",
                    "Authorization": "Bearer " + token}
-        if grant is None:
-            conn.request("GET", path, headers=headers)
+        if body is None:
+            conn.request(method, path, headers=headers)
         else:
             headers["Content-Type"] = "application/json"
-            conn.request("POST", path, body=json.dumps(grant), headers=headers)
+            conn.request(method, path, body=json.dumps(body), headers=headers)
         response = conn.getresponse()
-        if response.status != (201 if grant is not None else 200):
+        if response.status not in (200, 201):
             raise GitHubError(response.status, operation)
         return json.load(response)
     finally:
@@ -66,6 +70,8 @@ class Installation:
         self._lock = threading.Lock()
         self._token = ""
         self._expires = 0.0
+        self._writer = ""
+        self._writer_expires = 0.0
 
     async def verify(self, api, settings: GitHubSettings) -> None:
         if settings != self.settings:
@@ -84,7 +90,13 @@ class Installation:
             token, _ = self._issue(push=True)
             return token
 
-    def _issue(self, *, push: bool) -> tuple[str, float]:
+    def collaboration_token(self) -> str:
+        with self._lock:
+            if time.time() + 120 >= self._writer_expires:
+                self._writer, self._writer_expires = self._issue(push=False, collaborate=True)
+            return self._writer
+
+    def _issue(self, *, push: bool, collaborate: bool = False) -> tuple[str, float]:
         cfg = self.settings
         signed = sign_app(cfg)
         app = request_json(signed, "/app", operation="App identity check")
@@ -104,6 +116,10 @@ class Installation:
             if "contents" in missing:
                 raise PermissionError("App requires Contents write to publish an issue branch")
             requested = {"contents": "write"}
+        elif collaborate:
+            if missing:
+                raise PermissionError("Missing GitHub App permissions")
+            requested = {"issues": "write", "pull_requests": "write", "contents": "read"}
         else:
             requested = {k: "read" for k in ("contents", "issues", "pull_requests", "administration")
                          if permissions.get(k) in ("read", "write")}

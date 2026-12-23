@@ -21,6 +21,8 @@ def paths_for_run(paths: list[str], generate_tests: bool) -> tuple[str, ...]:
                        or part.endswith((" ", ".")) or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", part)
                        for part in name.split("/"))
                 or re.search(r"(?i)(credentials|password|token|secret|private[-_]?key|"
+                             r"(^|/)(id_rsa|id_ed25519|config\.local\.ya?ml|orchestrator\.ya?ml|"
+                             r"CODE_OF_CONDUCT\.md|Jenkinsfile|Dockerfile|Makefile)($|[./])|"
                              r"security|jenkinsfile|codeowners|\.pfx$|\.p12$|\.crt$)", name)):
             raise ValueError("Invalid, duplicate or restricted file path")
         seen.add(name.casefold())

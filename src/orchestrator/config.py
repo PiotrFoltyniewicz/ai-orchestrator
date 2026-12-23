@@ -18,8 +18,23 @@ class GitHubSettings:
     client_id: str | None = None
     private_key_path: str | None = None
     review_policy: str = "listed"
+    protection: str = "native"
+    decision_makers: tuple[str, ...] = ()
+    request_reviews: bool = True
+    allow_auto_accept: bool = False
+    ready_policy: str = "repository_write"
 
     def __post_init__(self):
+        if type(self.request_reviews) is not bool or type(self.allow_auto_accept) is not bool:
+            raise ValueError("Review settings must be booleans")
+        if self.allow_auto_accept and self.authentication != "app":
+            raise ValueError("Automatic merging requires a GitHub App")
+        if self.ready_policy not in ("decision_makers", "repository_write"):
+            raise ValueError("Invalid ready label policy")
+        if self.protection not in ("native", "application"):
+            raise ValueError("Select native or application protection")
+        if not isinstance(self.decision_makers, (tuple, list)):
+            raise ValueError("Expected a list of product decision makers")
         if self.review_policy not in ("listed", "repository_write"):
             raise ValueError("Invalid human review policy")
         if self.authentication == "app":
@@ -39,9 +54,10 @@ class GitHubSettings:
         elif self.authentication != "env" or any(
                 v is not None for v in (self.app_id, self.client_id, self.private_key_path)):
             raise ValueError("Use app or env authentication with matching settings")
-        if not isinstance(self.authorized_reviewers, (tuple, list)) or not self.authorized_reviewers:
+        if not isinstance(self.authorized_reviewers, (tuple, list)) or (
+                not self.authorized_reviewers and (self.review_policy == "listed" or self.request_reviews)):
             raise ValueError("Configure authorized human reviewers")
-        users = [self.owner, *self.authorized_reviewers]
+        users = [self.owner, *self.authorized_reviewers, *self.decision_makers]
         if self.authentication == "env":
             users.append(self.bot)
         for login in users:
@@ -50,9 +66,11 @@ class GitHubSettings:
         if not re.fullmatch(r"[a-zA-Z0-9_.-]+", self.name) or self.name in (".", ".."):
             raise ValueError("Invalid repository name")
         reviewers = tuple(name.lower() for name in self.authorized_reviewers)
-        if self.bot.lower() in reviewers:
+        makers = tuple(name.lower() for name in self.decision_makers)
+        if self.bot.lower() in (*reviewers, *makers):
             raise ValueError("The bot cannot be a human reviewer")
         object.__setattr__(self, "authorized_reviewers", reviewers)
+        object.__setattr__(self, "decision_makers", makers)
 
     @property
     def repository(self) -> str:
@@ -94,12 +112,13 @@ class Execution:
     max_review_correction_rounds: int = 3
     task_timeout_minutes: int = 30
     poll_seconds: int = 10
+    max_retries: int = 3
 
     def __post_init__(self):
         if (any(type(n) is not int or n < 0 for n in vars(self).values())
-                or self.max_parallel_workers != 1 or not self.task_timeout_minutes
+                or not 1 <= self.max_parallel_workers <= 8 or not self.task_timeout_minutes
                 or not self.poll_seconds):
-            raise ValueError("Invalid sequential execution settings")
+            raise ValueError("Invalid execution settings")
 
 
 @dataclass(frozen=True)

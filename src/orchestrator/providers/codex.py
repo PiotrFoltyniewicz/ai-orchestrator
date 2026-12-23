@@ -10,7 +10,7 @@ from pathlib import Path
 from time import monotonic, time
 
 from orchestrator.budget import Budget, Usage, Window
-from orchestrator.edits import apply_edits, snapshot
+from orchestrator.edits import apply_edits, paths_for_run, snapshot
 from orchestrator.workspace import git
 from .base import Paused, Request, Result
 from . import roles
@@ -101,6 +101,14 @@ class AppServer:
         self.last_usage = parse_limits(data, observed)
         return self.last_usage
 
+    async def enforce(self, budget: Budget, in_flight: int):
+        try:
+            usage = await self.usage()
+        except (OSError, RuntimeError, TypeError, KeyError, ValueError) as error:
+            raise Paused("Telemetry unavailable") from error
+        if reason := budget.block_reason(usage, in_flight=in_flight):
+            raise Paused(reason)
+
     async def probe_turn(self, model: dict, *, interrupt: bool) -> str:
         """Only fixed input in an empty directory. Never run a target worker here."""
         selected = model["model"]
@@ -124,10 +132,9 @@ class AppServer:
         return "structured output verified"
 
     async def turn(self, thread: str, selected: str, effort: str, prompt: str, schema: dict,
-                   budget: Budget, poll: int, timeout: int, interrupt: bool = False) -> dict:
-        reason = budget.block_reason(await self.usage(), in_flight=1)
-        if reason:
-            raise Paused(reason)
+                   budget: Budget, poll: int, timeout: int, interrupt: bool = False,
+                   in_flight: int = 1) -> dict:
+        await self.enforce(budget, in_flight)
         started = await self.call("turn/start", threadId=thread, model=selected, effort=effort,
                                   serviceTierForTurn="default", outputSchema=schema,
                                   input=[{"type": "text", "text": prompt}])
@@ -142,9 +149,7 @@ class AppServer:
                 next_poll = monotonic() + poll
                 while True:
                     if not cancelled and monotonic() >= next_poll:
-                        reason = budget.block_reason(await self.usage(), in_flight=1)
-                        if reason:
-                            raise Paused(reason)
+                        await self.enforce(budget, in_flight)
                         next_poll = monotonic() + poll
                     try:
                         async with asyncio.timeout(poll if cancelled else max(.01, next_poll - monotonic())):
@@ -184,6 +189,7 @@ class CodexProvider:
         self.paths = paths
         self.budget = budget
         self.poll = poll
+        self.in_flight = 1
         self.active = False
 
     async def usage(self):
@@ -194,12 +200,19 @@ class CodexProvider:
         if self.active:
             raise RuntimeError("One simultaneous turn is supported")
         agent = request.agent
+        discussion = request.role in ("brainstorm", "propose")
+        if self.paths or not discussion:
+            paths_for_run(list(self.paths), request.validation.generate_tests)
         model = self.catalog.get(agent.model)
         if not model or agent.reasoning not in {e["reasoningEffort"] for e in model["supportedReasoningEfforts"]}:
             raise ValueError("Unsupported role model or effort")
-        ref = await git(request.workspace, "rev-parse", "HEAD")
-        files = await snapshot(request.workspace, ref, self.paths)
-        payload = {"task": request.context, "files": files, "editable": self.paths,
+        files = {}
+        if self.paths:
+            ref = await git(request.workspace, "rev-parse", "HEAD")
+            if request.role == "reviewer" and request.context.get("head") != ref:
+                raise RuntimeError("Review head changed")
+            files = await snapshot(request.workspace, ref, self.paths)
+        payload = {"task": request.context, "files": files, "editable": [] if discussion else self.paths,
                    "generate_tests": request.validation.generate_tests,
                    "run_tests": request.validation.run_tests}
         self.active = True
@@ -209,15 +222,18 @@ class CodexProvider:
                 dynamicTools=[], environments=[], sandbox="read-only", approvalPolicy="never",
                 allowProviderModelFallback=False, baseInstructions=roles.BASE,
                 developerInstructions=roles.PROMPTS[request.role])
-            if (session.get("isolatedDynamicTools") is not True or session.get("instructionSources")
+            if (session.get("isolatedDynamicTools") is not True or session.get("instructionSources") != []
                     or session["modelProvider"] != "openai" or session["model"] != model["model"]
                     or session["approvalPolicy"] != "never" or session["sandbox"]["type"] != "readOnly"
                     or session["sandbox"].get("networkAccess", False) is not False):
                 raise RuntimeError("Codex could not confirm isolated execution")
             thread = session["thread"]["id"]
+            if request.on_session:
+                request.on_session(thread)
             output = await self.rpc.turn(thread, model["model"], agent.reasoning,
                                          json.dumps(payload, ensure_ascii=False), roles.SCHEMAS[request.role],
-                                         self.budget, self.poll, request.timeout_seconds)
+                                         self.budget, self.poll, request.timeout_seconds,
+                                         in_flight=self.in_flight)
             roles.validate(request.role, output)
             if request.writable:
                 if await git(request.workspace, "rev-parse", "HEAD") != ref:
@@ -232,7 +248,9 @@ class CodexProvider:
 async def isolated_provider(config, paths):
     with tempfile.TemporaryDirectory() as empty:
         async with connect(Path(empty), isolated=True) as rpc:
-            yield CodexProvider(rpc, await rpc.models(), paths, config.budget, config.execution.poll_seconds)
+            provider = CodexProvider(rpc, await rpc.models(), paths, config.budget, config.execution.poll_seconds)
+            provider.in_flight = config.execution.max_parallel_workers
+            yield provider
 
 
 @asynccontextmanager

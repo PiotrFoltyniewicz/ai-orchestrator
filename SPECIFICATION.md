@@ -10,7 +10,7 @@ The system is intended for ordinary software engineering, including game develop
 
 - Master plans features, architecture, dependencies and implementation issues; workers implement them using configurable models.
 - GitHub issues are the durable backlog; GitHub pull requests are the review and human approval interface.
-- **Create a pull request before AI code review.** Publish review findings on that PR. Human approval and human merge follow AI review; never merge automatically.
+- **Create a pull request before AI code review.** Publish review findings on that PR. Human approval and human merge are the default. Section 5 defines the explicit automatic merge exception.
 - Incomplete requirements block implementation. The Master explicitly requests user input and labels affected issues; workers must not invent missing product decisions.
 - Automatically dispatch eligible tasks until the configured subscription reserve is approached (default 20% remaining), then pause and resume when safe.
 - Test creation and test execution are independently configurable and can both be disabled. Do not enable either by default for the user's Godot project.
@@ -33,7 +33,9 @@ flowchart TD
   V --> P[Create draft pull request]
   P --> R[Master reviews PR]
   R -->|Changes requested| W
-  R -->|Approved by AI| H[Human review and approval]
+  R -->|Satisfactory, default| H[Human review and approval]
+  R -->|Satisfactory, auto-accept authorized| A[Controller verifies policy and merges reviewed head]
+  A --> S
   H -->|Changes requested| W
   H -->|Approved| X[Human merges PR]
   X --> S
@@ -88,8 +90,9 @@ Workers that discover missing material requirements mid-task must stop, preserve
 5. Create a **draft PR** linked to the issue before AI review. Include scope, summary, validation results (or explicit skipped status) and known limitations.
 6. Master reviews the actual PR diff and relevant repository context against acceptance criteria. Publish actionable findings as native GitHub PR review comments where possible; use a summary for non-inline findings. Record severity, path, line, explanation, suggested correction and reviewed head SHA.
 7. If changes are required, worker fixes them on the same branch and PR. Re-review the new head SHA. Preserve review history. Default maximum: three automatic correction rounds after the initial review; configurable. If exhausted, mark blocked and notify the human.
-8. Once AI review is satisfactory, mark the PR ready for human review and request the user's review. The user can approve or request changes. Human-requested changes trigger a new worker/review cycle if sufficiently specified; otherwise request clarification.
-9. **Only the human merges.** The orchestrator observes merge, marks the issue done and releases dependencies. Human approval is tied to the reviewed head SHA; subsequent changes invalidate it and require fresh review. Configure branch protection where available to enforce human review and prevent direct pushes to the protected branch.
+8. Once AI review is satisfactory, promote the PR. By default require a human approval and merge, with optional reviewer notifications. Human-requested changes trigger a new worker and review cycle when sufficiently specified. Otherwise request clarification.
+9. **Automatic acceptance is opt-in.** With project permission, an authorized human can select automatic merging per issue at dashboard publication or apply `ai:auto-accept` on GitHub before development. An architect suggestion alone never grants permission. The issue still needs human release via `ai:ready`, complete requirements and resolved dependencies. The trusted controller may merge a clean PR through GitHub with no human review only after publishing satisfactory AI review, checking the same grant again and pinning the operation to the exact reviewed head. `ai:require-approval` takes precedence. Never bypass repository rules or submit an approval as a human.
+10. Verify the actual merge and actor before marking the issue done and releasing dependencies. Any changed head invalidates prior review.
 
 AI review is advisory and must never be represented as human approval. A bot must not approve its own PR on behalf of the user. If GitHub permissions prevent a formal review event, publish findings as PR comments and record the AI verdict separately. Repository owners may have GitHub restrictions on approving their own PRs; use a separate bot identity where feasible. Verify actual permissions and branch protection during onboarding.
 
@@ -183,7 +186,7 @@ github:
   create_draft_pr_before_review: true
   publish_ai_review: true
   require_human_approval: true
-  auto_merge: false
+  allow_auto_accept: false
 ```
 
 ## 11. Security and reliability
@@ -243,7 +246,7 @@ Structure is a starting point, not a mandatory file-by-file design. Keep interfa
 - An independent ready issue continues while another awaits input; dependent issues do not start prematurely.
 - A worker produces changes in an isolated worktree, and a draft PR exists before Master review begins.
 - Review comments are visible on the PR, corrections update the same PR, and review is bound to the exact head SHA.
-- Human review and merge are required; the orchestrator never merges automatically or impersonates human approval.
+- Human review and merge remain required outside the explicit Section 5 exception. The orchestrator never impersonates human approval.
 - Disabled test settings prevent routine test generation and execution; skipped checks are accurately reported.
 - Simulated quota telemetry verifies early dispatch stop, unknown-usage pause and automatic resume; live telemetry is verified separately before unattended use.
 - Restarting during execution or review does not duplicate PRs or lose task state.
@@ -253,4 +256,4 @@ Structure is a starting point, not a mandatory file-by-file design. Keep interfa
 
 ## 15. Instructions for the implementing Codex agent
 
-Read this specification as the source of truth. Inspect the repository and existing instructions first. Produce a concise implementation plan and document assumptions. Begin with the integration spike and sequential MVP. Prefer simple, maintainable Python and typed interfaces. Verify external APIs against installed versions and official documentation; do not fabricate support. Ask the human for material unresolved requirements, but make routine engineering decisions within this specification. Keep the scope focused on software development. Do not create a GUI, game-specific subsystem or additional provider adapters prematurely. Preserve the explicit PR-first review workflow, mandatory requirements gate, optional testing policy and human-only merge rule.
+Read this specification as the source of truth. Inspect the repository and existing instructions first. Produce a concise implementation plan and document assumptions. Begin with the integration spike and sequential MVP. Prefer simple, maintainable Python and typed interfaces. Verify external APIs against installed versions and official documentation. Ask the human for material unresolved requirements, but make routine engineering decisions within this specification. Keep the scope focused on software development. Do not create a GUI, game-specific subsystem or additional provider adapters prematurely. Preserve the explicit PR-first review workflow, mandatory requirements gate, optional testing policy and Section 5 merge rules.

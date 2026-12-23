@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -18,6 +19,7 @@ class Request:
     context: dict
     validation: Validation
     timeout_seconds: int
+    on_session: Callable[[str], None] | None = None
 
     @property
     def writable(self) -> bool:

@@ -25,12 +25,25 @@ After sequential reliability, extend leases and reserve estimated in-flight usag
 
 ## 5. Optional extensions
 
-Add providers, routing, additional repositories or reporting only as needed. Keep human-only merge and opt-in tests invariant.
+Add providers, routing, additional repositories or reporting only as needed. Preserve the merge policy and opt-in tests.
 
 ## Current decisions
 
-- An optional local browser dashboard shares the CLI's configuration, state and read-only checks. GitHub remains the review and approval interface. The dashboard cannot dispatch workers or change remote state.
-- Use uv for Python. Use one process and one active worker per project. Keep the provider protocol independent of App Server transport.
-- GitHub App installation authentication is verified on the dedicated test repository. Local configuration selects the App or environment token adapter. In the sandbox, request review from the configured human and count approvals and merges from GitHub users with current Write, Maintain or Admin access. Keep product decision authority separate. A live write trial and branch protection verification are still pending.
+- The Architect tab keeps brainstorming local to the project database and sends bounded turns to the selected provider. Draft generation and publication are distinct actions. Published tasks wait for an authorized human label and complete requirements. Product answers trigger re-evaluation and a fresh release. The sandbox skips explicit reviewer requests while still requiring human approval and merge.
+
+- The dashboard and CLI share project state and configuration. Separate local previews, explicitly confirmed App publication and queue polling. Keep GitHub as the review and approval interface.
+- Use uv for Python. Default to one active worker. Optional parallelism uses separate Git clones, tool-free Codex sessions, SQLite claims, process locks and non-overlapping scopes.
+- Native protection is the default. The sandbox uses application protection with explicit per-issue automatic acceptance enabled. Human approval and merge remain the default. An authorized ai:auto-accept label permits the controller to merge only a clean, reviewed head. AI suggestions grant no permission. No live automatic merge has been performed.
 - No default production model selection, target repository, bot, human list or credentials. Verify the user's choices before a live run. Default target test creation and execution to off.
-- The initial API for the sequential flow is for offline integration testing. No background service or remote-write CLI. Defer the live execution boundary until its isolation and policy enforcement can be demonstrated.
+- Verify changes in temporary repositories first. Only the dedicated sandbox trial was authorized for live writes. Never auto-start polling on dashboard launch.
+
+## Verification status
+
+| Phase | Evidence | Remaining verification |
+| --- | --- | --- |
+| Integration | Live included usage, quota updates, cancellation, tool isolation and GitHub App grants | Private-plan capabilities vary by repository |
+| Sequential MVP | Real local patch and public sandbox issue through draft, advisory review and human review request | Human approval and human merge are pending |
+| Autonomous operation | Tested DAG validation, clarification, polling, review corrections, quota recovery, restart after draft creation and same-head reconciliation | Exercise these paths on a live pilot before leaving polling unattended |
+| Parallel workers | Tested capacity, path overlap, expired locks and in-flight reservations | Live parallel workload and conflict testing remain |
+
+Optional providers, paid routing and additional repositories remain outside this rollout.

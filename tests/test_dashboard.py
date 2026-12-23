@@ -47,6 +47,27 @@ class DashboardTests(unittest.TestCase):
             state.db.close()
         self.assertEqual(self.app.dispatch("status", {})["tasks"][0]["pr"], 5)
 
+    def test_explicit_run_consent_and_private_settings(self):
+        self.values["github"].update(protection="application", decision_makers=["Product"])
+        self.values["execution"]["max_parallel_workers"] = 2
+        result = self.save()
+        cfg = load(self.config)
+        self.assertEqual(cfg.github.decision_makers, ("product",))
+        self.assertEqual(cfg.github.protection, "application")
+        self.assertEqual(cfg.execution.max_parallel_workers, 2)
+        payload = {"revision": result["revision"], "files": ["a.py"], "issue": 3}
+        with patch("orchestrator.dashboard.run_issue", return_value={"phase": "planned"}) as run:
+            for action in ("plan", "cycle", "run", "preview", "labels"):
+                with self.assertRaises(ValueError):
+                    self.app.dispatch(action, payload)
+            with self.assertRaises(ValueError):
+                self.app.dispatch("run", dict(payload, confirm=True, publish="wrong/repo"))
+            run.assert_not_called()
+            self.app.dispatch("plan", dict(payload, confirm=True, publish=cfg.github.repository))
+            self.assertTrue(run.await_args.kwargs["feature"])
+        with self.assertRaises(ValueError):
+            self.app.dispatch("preview-details", dict(payload, issue=99))
+
     def test_folder_picker_has_no_browser_supplied_arguments(self):
         with patch("orchestrator.dashboard.choose_folder", return_value="selected") as picker:
             answer = self.app.dispatch("browse", {"revision": "", "path": "ignored"})

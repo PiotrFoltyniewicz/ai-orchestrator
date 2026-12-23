@@ -183,6 +183,18 @@ class HumanReviewTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PublishingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_collaboration_grant_cannot_write_contents(self):
+        app = Installation(settings())
+        token = grant()
+        token["permissions"] = {"contents": "read", "issues": "write", "pull_requests": "write"}
+        with patch("orchestrator.github_auth.sign_app", return_value="jwt"), \
+                patch("orchestrator.github_auth.time.time", return_value=1000), \
+                patch("orchestrator.github_auth.request_json", side_effect=[APP, INSTALL, token]) as http:
+            self.assertEqual(app.collaboration_token(), token["token"])
+            self.assertEqual(app.collaboration_token(), token["token"])
+            self.assertEqual(http.call_count, 3)
+            self.assertEqual(http.call_args.kwargs["grant"]["permissions"], token["permissions"])
+
     async def test_publisher_isolation_and_protection(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

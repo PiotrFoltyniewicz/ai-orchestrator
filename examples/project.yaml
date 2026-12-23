@@ -8,6 +8,11 @@ github:
   bot: BOT
   authorized_reviewers: [REVIEWER]
   authentication: env
+  request_reviews: true
+  allow_auto_accept: false
+  protection: native
+  decision_makers: [REVIEWER]
+  ready_policy: decision_makers
 agents:
   architect: {provider: codex, model: MODEL_ID, reasoning: high}
   developer: {provider: codex, model: MODEL_ID, reasoning: medium}
@@ -17,6 +22,7 @@ execution:
   max_review_correction_rounds: 3
   task_timeout_minutes: 30
   poll_seconds: 10
+  max_retries: 3
 budget:
   reserve_percent: 20
   safety_buffer_percent: 5

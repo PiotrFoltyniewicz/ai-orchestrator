@@ -1,11 +1,13 @@
 """Supervised local previews use no GitHub credentials or remote writes."""
 
 import asyncio
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import requirements
 from .config import Config
 from .edits import paths_for_run
+from .leases import lease, recover
 from .providers.base import Paused
 from .providers.codex import isolated_provider
 from .scheduler import Runner
@@ -33,7 +35,8 @@ def details(db: Path, number: int) -> dict:
 
 async def preview(cfg: Config, db: Path, task: str, paths: list[str]) -> dict:
     selected = paths_for_run(paths, cfg.validation.generate_tests)
-    if not isinstance(task, str) or not task.strip() or len(task) > 16000:
+    if (not isinstance(task, str) or not task.strip() or len(task) > 16000
+            or "PRIVATE KEY-----" in task or "\0" in task):
         raise ValueError("Describe one task in 1–16,000 characters")
     if any(cfg.agents[role].provider != "codex" for role in ("architect", "developer")):
         raise ValueError("Local previews require Codex")
@@ -44,8 +47,12 @@ async def preview(cfg: Config, db: Path, task: str, paths: list[str]) -> dict:
         raise ValueError("Store preview data outside the target checkout")
     db.parent.mkdir(parents=True, exist_ok=True)
     state = State(db, cfg.github.repository)
+    locks = ExitStack()
     try:
-        number = state.claim_preview()
+        with lease(db, 0):
+            recover(db, state)
+            number = state.claim_preview()
+            locks.enter_context(lease(db, number))
         root = directory(db, number)
         try:
             root.mkdir(parents=True)
@@ -69,19 +76,26 @@ async def preview(cfg: Config, db: Path, task: str, paths: list[str]) -> dict:
             raise
         return {**dict(state.task(number)), **details(db, number)}
     finally:
+        locks.close()
         state.db.close()
 
 
 async def implement(runner: Runner, number: int, root: Path, base: str, task: str,
                     selected: tuple[str, ...]) -> tuple[str, str]:
     store, path = root / "git", root / "worktree"
+    supplied = requirements.supplied_spec(task)
+    if supplied and (missing := requirements.questions(supplied)):
+        return "needs-input", "\n".join(f"{n}. {q}" for n, q in enumerate(missing, 1))
     plan = await runner.invoke(number, "architect", store, {"request": task})
     if missing := requirements.questions(plan.output):
         return "needs-input", "\n".join(f"{n}. {q}" for n, q in enumerate(missing, 1))
-    for dependency in requirements.dependencies(number, plan.output):
+    dependencies = requirements.dependencies(number, plan.output)
+    if supplied:
+        dependencies = sorted(set(dependencies + requirements.dependencies(number, supplied)))
+    for dependency in dependencies:
         prior = runner.state.task(dependency)
         if not prior or prior["phase"] != "done":
-            return "waiting", f"Dependency #{dependency} has no verified human merge."
+            return "waiting", f"Dependency #{dependency} has no verified merge."
     branch = f"ai/preview-{-number}"
     runner.state.record(number, "implementing", branch=branch)
     await git(store, "worktree", "add", "-b", branch, str(path), base)

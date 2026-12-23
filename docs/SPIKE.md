@@ -16,6 +16,14 @@ These were two authorized probes in an empty temporary directory. They do not pr
 
 ## GitHub
 
+### Supervised public sandbox run
+
+The owner made the sandbox public. A new read confirmed visibility, unprotected main and matching local and remote base SHAs. With explicit authorization, the App created lifecycle labels and one implementation issue. The controller used application-level protection to publish only the dedicated issue branch, opened a draft, ran a fresh advisory review, promoted the PR and requested human review. Independent REST reads confirmed a COMMENTED review on the exact head, an open unmerged PR, no auto-merge and the expected reviewer. A separate authenticated fetch into a temporary bare repository verified the two selected paths. No branch protection or visibility changes were made by the controller. Target tests and validation commands were skipped.
+
+The local trial also produced a patch in a separate worktree. The installed server confirmed isolated dynamic tools, no inherited instruction sources, read-only sandbox and network access disabled. Worker requests use no environment or dynamic tools, fixed role instructions, a bounded source snapshot and structured responses. The trusted process applies proposed edits.
+
+### Initial read-only inspection
+
 GitHub CLI was absent from PATH. The trusted REST adapter authenticated a GitHub App on a separate test repository. A live read-only check verified the App identity, installation, scoped token, enabled issues, Contents/Issues/Pull requests write grants, Administration read and the requested reviewer's Admin access. The base branch was unprotected at inspection. No pushes, repository changes or notifications were made.
 
 The [App JWT](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/obtaining-a-json-web-token-jwt-for-a-github-app) is signed locally. The [repository installation endpoint](https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app) supplies the installation ID. The probe verifies repository and permission scope on the issued token. Renewal and the separate Contents-only publication grant were tested with fixtures. The isolated Git publisher was tested with a temporary local bare remote. A successful permission lookup alone cannot prove write access or branch enforcement.

@@ -1,11 +1,12 @@
 import asyncio
 import copy
+from contextlib import asynccontextmanager
 import tempfile
 import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
 
 from orchestrator.budget import Usage, Window
@@ -15,6 +16,8 @@ from orchestrator.providers.base import Result
 from orchestrator.scheduler import Scheduler
 from orchestrator.state import State
 from orchestrator.workspace import git
+from orchestrator.queue import cycle
+from orchestrator.workflow import run_issue
 
 
 def issue(number):
@@ -43,6 +46,9 @@ class MockAPI:
                 return actor(self.cfg.bot)
             if path == "/issues":
                 return copy.deepcopy(self.issues)
+            if path.endswith("/events"):
+                return [{"event": "labeled", "id": 2, "actor": actor("reviewer"),
+                         "label": {"name": "ai:ready"}}]
             if path.startswith("/issues/"):
                 return next(i for i in self.issues if i["number"] == int(path.split("/")[-1]))
             if path == "/pulls":
@@ -126,6 +132,152 @@ class FakeProvider:
 
 
 class Flow(unittest.IsolatedAsyncioTestCase):
+    async def test_quiet_review_waits_for_human_approval_and_merge(self):
+        cfg = replace(self.cfg, github=replace(self.cfg.github, request_reviews=False))
+        flow = Scheduler(cfg, self.state, GitHub(cfg.github, self.api),
+                         {"codex": self.provider}, self.root / "trees", self.push)
+        await flow.once()
+        self.assertFalse(self.api.pr["draft"])
+        self.assertFalse(any(path.endswith("requested_reviewers") for _, path, _ in self.api.calls))
+        reviewer = actor(cfg.github.authorized_reviewers[0])
+        self.api.reviews.append({"user": reviewer, "commit_id": self.api.head, "state": "APPROVED"})
+        await flow.observe(1)
+        self.assertEqual(self.state.task(1)["phase"], "human-review")
+        self.api.pr.update(merged=True, merged_by=reviewer)
+        await flow.observe(1)
+        self.assertEqual(self.state.task(1)["phase"], "done")
+
+    async def test_backlog_waits_for_human_without_burning_quota(self):
+        gh = GitHub(self.cfg.github, self.api)
+        self.api.issues[0]["labels"] = [{"name": "ai:backlog"}]
+        self.state.enqueue(1, ("feature.txt",), {}, phase="awaiting-ready")
+        with patch("orchestrator.workflow.GitHub.workflow", return_value=gh), \
+                patch("orchestrator.workflow.preflight") as preflight:
+            result = await cycle(self.cfg, self.root / "state.db")
+            self.assertEqual(result, [{"issue": 1, "phase": "awaiting-ready"}])
+            self.api.issues[0]["labels"].append({"name": "ai:ready"})
+            gh.ready_by = AsyncMock(return_value=None)
+            self.assertEqual(await cycle(self.cfg, self.root / "state.db"), result)
+            preflight.assert_not_called()
+        self.assertFalse(self.provider.calls)
+        self.assertFalse(self.state.task(1)["claimed"])
+
+    async def test_supervised_run_then_queue_budget_resume_and_human_merge(self):
+        cfg = self.cfg
+        db = self.root / "state.db"
+        gh = GitHub(cfg.github, self.api)
+        gh.ensure_labels = AsyncMock()
+        gh.human_changes = AsyncMock(return_value=[])
+
+        @asynccontextmanager
+        async def provider(*args):
+            yield self.provider
+
+        async def send(config, client, path, branch, head, *, base):
+            self.assertEqual(self.api.base, base)
+            self.assertNotEqual(config.path, self.cfg.path)
+            await self.push(path, branch, head)
+
+        with patch("orchestrator.workflow.GitHub.workflow", return_value=gh), \
+                patch("orchestrator.workflow.preflight", return_value={"base_sha": self.api.base}), \
+                patch("orchestrator.workflow.isolated_provider", provider), \
+                patch("orchestrator.workflow.push_issue", send):
+            self.provider.unknown = True
+            result = await run_issue(cfg, db, 1, ["feature.txt"])
+            self.assertEqual(result["phase"], "budget")
+            self.assertIsNone(self.api.pr)
+            self.provider.unknown = False
+            self.assertEqual(await cycle(cfg, db), [{"issue": 1, "phase": "human-review"}])
+            self.assertFalse(self.api.pr["draft"])
+            self.assertEqual(self.state.task(1)["head"], self.api.head)
+            self.assertEqual(await git(cfg.path, "branch", "--list"), "* main")
+            self.assertEqual(await cycle(cfg, db), [{"issue": 1, "phase": "human-review"}])
+            reviewer = actor(cfg.github.authorized_reviewers[0])
+            previous_head = self.api.head
+            gh.human_changes.return_value = [{"review": 3, "notes": ["Improve the wording"]}]
+            self.assertEqual(await cycle(cfg, db), [{"issue": 1, "phase": "changes-requested"}])
+            self.assertIsNone(self.state.task(1)["reviewed"])
+            original = gh.set_draft
+
+            async def draft(pr, value):
+                if value:
+                    self.api.pr["draft"] = True
+                else:
+                    await original(pr, value)
+
+            with patch.object(gh, "set_draft", side_effect=draft):
+                self.assertEqual(await cycle(cfg, db), [{"issue": 1, "phase": "human-review"}])
+            self.assertNotEqual(previous_head, self.api.head)
+            self.assertEqual(self.api.pr["number"], 9)
+            self.assertEqual(self.state.task(1)["reviewed"], self.api.head)
+            self.assertIn("human_changes", self.provider.calls[-2].context["issue"])
+            self.api.pr.update(state="closed", merged=True, merged_by=reviewer)
+            self.api.reviews.append({"user": reviewer, "commit_id": self.api.head, "state": "APPROVED"})
+            self.assertEqual(await cycle(cfg, db), [{"issue": 1, "phase": "done"}])
+            self.assertEqual(await cycle(cfg, db), [])
+            self.assertEqual(len(self.provider.calls), 6)
+
+    async def test_restart_after_remote_draft_before_local_record(self):
+        create = self.flow.github.draft
+
+        async def crash(*args):
+            await create(*args)
+            raise ConnectionError
+
+        self.state.claim(1, ("feature.txt",))
+        with patch.object(self.flow.github, "draft", side_effect=crash):
+            with self.assertRaises(ConnectionError):
+                await self.flow.run_issue(issue(1))
+        self.assertEqual(self.state.checkpoint(1)["step"], "publish")
+        self.state.record(1, "interrupted", release=True)
+        self.restart()
+        self.assertTrue(self.state.claim(1, ("feature.txt",), resume=True))
+        await self.flow.run_issue(issue(1))
+        self.assertEqual(self.state.task(1)["phase"], "human-review")
+        self.assertEqual(sum(m == "POST" and p == "/pulls" for m, p, _ in self.api.calls), 1)
+        self.assertEqual([r.role for r in self.provider.calls], ["architect", "developer", "reviewer"])
+
+    async def test_pause_between_draft_and_review_recovers_same_head(self):
+        publish = self.flow.publish
+
+        async def interrupt(*args):
+            await publish(*args)
+            self.provider.unknown = True
+
+        self.flow.publish = interrupt
+        await self.flow.once()
+        before = self.state.task(1)
+        self.assertEqual(before["phase"], "budget")
+        self.assertEqual(before["pr"], 9)
+        self.provider.unknown = False
+        self.restart()
+        self.assertTrue(self.state.claim(1, resume=True))
+        await self.flow.run_issue(issue(1))
+        self.assertEqual(self.state.task(1)["phase"], "human-review")
+        self.assertEqual(self.state.task(1)["reviewed"], before["head"])
+        self.assertEqual(len(self.provider.calls), 3)
+
+    async def test_authorized_answer_replans_and_updates_requirements(self):
+        self.provider.missing = {1}
+        await self.flow.once()
+        self.assertEqual(self.state.task(1)["phase"], "needs-input")
+        self.provider.missing.clear()
+        self.state.claim(1, resume=True)
+        self.flow.github.answers = AsyncMock(return_value=[])
+        await self.flow.run_issue(issue(1))
+        self.assertEqual(len(self.provider.calls), 1)
+        self.state.claim(1, resume=True)
+        self.flow.github.answers.return_value = [{"login": "owner", "answer": "Jump", "id": 12}]
+        await self.flow.run_issue(issue(1))
+        self.assertEqual(self.provider.calls[1].role, "architect")
+        self.assertEqual(self.provider.calls[1].context["answers"][0]["answer"], "Jump")
+        self.assertEqual(self.state.task(1)["phase"], "awaiting-ready")
+        self.assertEqual(len(self.provider.calls), 2)
+        self.api.issues[0]["labels"].append({"name": "ai:ready"})
+        self.state.claim(1, resume=True)
+        await self.flow.run_issue(issue(1))
+        self.assertEqual(self.state.task(1)["phase"], "human-review")
+
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -21,9 +21,13 @@ from .config import Config, parse
 from .controls import check_repository, inspect_codex, project_state
 from .github import GitHub, GitHubError
 from .preview import details, preview
+from .workflow import run_issue
+from .queue import cycle
+from .architect import architect
 
 
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/architect.js": ("architect.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/branch.svg": ("branch.svg", "image/svg+xml")}
 
 
@@ -90,6 +94,8 @@ def settings(config: Config) -> dict:
         "agents": {role: asdict(agent) for role, agent in config.agents.items()},
         "budget": {"reserve_percent": config.budget.reserve,
                    "safety_buffer_percent": config.budget.buffer},
+        "execution": {"max_parallel_workers": config.execution.max_parallel_workers,
+                      "poll_seconds": config.execution.poll_seconds},
         "validation": {"generate_tests": config.validation.generate_tests,
                        "run_tests": config.validation.run_tests},
     }
@@ -111,14 +117,16 @@ class Dashboard:
         if self.path.is_symlink() or self.path.suffix.lower() not in (".yaml", ".yml"):
             raise ValueError("Choose a regular YAML file for the dashboard")
         # Only the fields shown on the form are writable. Never accept commands from HTTP.
-        if set(values) != {"project", "github", "agents", "budget", "validation"}:
+        if set(values) != {"project", "github", "agents", "budget", "execution", "validation"}:
             raise ValueError("Unexpected settings")
+        if set(values["execution"]) != {"max_parallel_workers", "poll_seconds"}:
+            raise ValueError("Unexpected execution settings")
         if set(values["validation"]) != {"generate_tests", "run_tests"}:
             raise ValueError("Unexpected validation settings")
         if not values["project"]["path"].strip():
             raise ValueError("Enter a checkout path")
         if current:
-            values["execution"] = asdict(current.execution)
+            values["execution"] = {**asdict(current.execution), **values["execution"]}
             values["validation"]["commands"] = current.validation.commands
         text = yaml.safe_dump(values, sort_keys=False, allow_unicode=True)
         config = parse(text, self.path)
@@ -149,17 +157,31 @@ class Dashboard:
                         raise ValueError("Set up a project first")
                     return {"settings": None, "revision": "", "paused": False, "tasks": []}
                 state = project_state(cfg, self.db, action if action != "save" else "status")
-                return {**state, "settings": settings(cfg), "revision": revision}
+                return {**state, "settings": settings(cfg), "revision": revision,
+                        "pollSeconds": cfg.execution.poll_seconds, "workers": cfg.execution.max_parallel_workers}
         if action == "browse":
             return {"path": choose_folder()}
         if action == "browse-key":
             return {"path": choose_folder(key=True)}
         if action == "codex":
             return asyncio.run(inspect_codex(cfg))
+        if cfg and action.startswith("architect-"):
+            return asyncio.run(architect(cfg, self.db, action.removeprefix("architect-"), payload))
         if cfg and action == "preview":
             if payload.get("confirm") is not True:
                 raise ValueError("Confirm subscription use for this local preview")
             return asyncio.run(preview(cfg, self.db, payload["task"], payload["files"]))
+        if cfg and action in ("run", "plan", "cycle", "labels"):
+            if payload.get("confirm") is not True or payload.get("publish") != cfg.github.repository:
+                raise ValueError("Confirm publication to the configured repository")
+            if action == "cycle":
+                return {"results": asyncio.run(cycle(cfg, self.db))}
+            if action == "labels":
+                gh = GitHub.workflow(cfg.github, cfg.base_branch)
+                asyncio.run(gh.ensure_labels())
+                return {"ready": True}
+            return asyncio.run(run_issue(cfg, self.db, payload["issue"], payload["files"],
+                                         feature=action == "plan"))
         if cfg and action == "preview-details":
             number = payload["issue"]
             tasks = project_state(cfg, self.db, "status")["tasks"]

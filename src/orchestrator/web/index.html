@@ -7,6 +7,7 @@
   <link rel="icon" href="/branch.svg">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/architect.js"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -25,6 +26,7 @@
   <div class="brand"><span><svg><use href="#branch"/></svg></span>Orchestrator</div>
   <nav aria-label="Workspace">
     <button id="overviewTab" aria-current="page"><svg><use href="#grid"/></svg>Overview</button>
+    <button id="architectTab" disabled><svg><use href="#list"/></svg>Architect</button>
     <button id="settingsTab"><svg><use href="#sliders"/></svg>Project settings</button>
   </nav>
   <div class="local"><i></i>Local session</div>
@@ -42,6 +44,7 @@
         <h2 id="projectName">Set up your first project</h2>
         <p id="projectInfo">Connect a local Git repository and choose your Codex models.</p>
         <div class="actions">
+          <button id="openIssue" hidden><svg><use href="#branch"/></svg>Run issue</button>
           <button class="primary" id="openPreview" aria-expanded="false" aria-controls="previewPanel" hidden><svg><use href="#play"/></svg>Local preview</button>
           <button class="primary" id="setup">Set up project<svg><use href="#arrow"/></svg></button>
           <button id="pauseButton" hidden><svg><use href="#pause"/></svg><span>Pause</span></button>
@@ -50,15 +53,22 @@
       <img src="/branch.svg" alt="">
     </section>
     <section class="panel" id="previewPanel" hidden>
-      <div class="row"><h2>Local preview</h2><button id="closePreview">Close</button></div>
-      <p>Codex receives the task, selected files and root AGENTS.md. Changes stay in a separate local worktree. No push, pull request or test execution.</p>
+      <div class="row"><h2 id="runTitle">Local preview</h2><button id="closePreview">Close</button></div>
+      <p id="runInfo">Codex receives the task, selected files and root AGENTS.md. Changes stay in a separate local worktree. No push, pull request or test execution.</p>
       <form id="previewForm">
         <div class="fields">
-          <label>Task<textarea id="task" rows="6" required maxlength="16000" placeholder="Describe the change, constraints and acceptance criteria"></textarea></label>
+          <label id="taskLabel">Task<textarea id="task" rows="6" required maxlength="16000" placeholder="Describe the change, constraints and acceptance criteria"></textarea></label>
+          <div id="issueLabel" hidden>
+            <label>GitHub issue number<input id="issue" type="number" min="1" required disabled placeholder="Open issue number"></label>
+            <label>Action<select id="issueAction">
+              <option value="run">Implement one issue · ai:ready</option>
+              <option value="plan">Plan a feature and create backlog issues · ai:backlog</option>
+            </select></label>
+          </div>
           <label>Editable paths · one per line<textarea id="paths" rows="6" spellcheck="false" required placeholder="Relative to your repository root"></textarea></label>
         </div>
         <div class="actions">
-          <button class="primary" id="runPreview"><svg><use href="#play"/></svg>Run preview</button>
+          <button class="primary" id="runPreview"><svg><use href="#play"/></svg><span>Run preview</span></button>
           <button type="button" id="loadTask"><svg><use href="#folder"/></svg>Load task file</button>
           <input type="file" id="taskFile" accept=".json,.md,.txt" hidden>
           <span class="hint" id="previewHint"></span>
@@ -98,7 +108,16 @@
     </div>
     <section class="panel history">
       <div class="row"><h2>Task history <span class="badge" id="count">0</span></h2>
-        <span class="hint">GitHub publishing disabled</span></div>
+        <span class="hint" id="mergeHint">Human approval by default</span></div>
+      <div id="queue" hidden>
+        <div class="actions">
+          <button id="cycle">Process queue once</button>
+          <button id="watch">Start polling</button>
+          <button id="labels">Set up labels</button>
+          <span id="queueInfo" class="hint" role="status"></span>
+        </div>
+        <p>Checks review and merge status and runs queued work. Polling stops when this tab closes. Pause to interrupt active work.</p>
+      </div>
       <div class="empty" id="empty"><svg><use href="#list"/></svg><div>
         <h3>No tasks yet</h3><p>Recorded tasks and pull requests will appear here.</p>
       </div></div>
@@ -106,6 +125,37 @@
         <thead><tr><th>Task</th><th>Phase</th><th>Attempt</th><th>PR</th><th>Reviewed head</th><th>Updated (UTC)</th></tr></thead>
         <tbody></tbody></table></div>
     </section>
+  </section>
+  <section id="architect" hidden>
+    <div class="title"><h1>Architect</h1><button id="newChat">New conversation</button></div>
+    <div class="columns studio">
+      <section class="panel conversation">
+        <div class="row"><h2>Conversation</h2><span class="badge" id="architectModel"></span></div>
+        <p>Saved locally. Messages use your Codex quota. Only confirmed issue drafts go to GitHub.</p>
+        <div id="chatLog" role="log" aria-label="Conversation with the architect"></div>
+        <form id="chatForm">
+          <label for="chatMessage">Message the architect</label>
+          <textarea id="chatMessage" maxlength="8000" rows="4" required placeholder="Explore an idea, ask about tradeoffs or refine a plan…"></textarea>
+          <details id="contextDetails">
+            <summary>Project context · optional</summary>
+            <label>Read-only files<textarea id="chatFiles" rows="3" placeholder="One repository path per line"></textarea></label>
+            <p>Includes root AGENTS.md when files are selected. Leave blank for conversation only.</p>
+          </details>
+          <div class="actions">
+            <button id="sendChat" class="primary">Send<svg><use href="#arrow"/></svg></button>
+            <button id="draftIssues" type="button" disabled>Generate issue drafts</button>
+          </div>
+        </form>
+        <p id="chatStatus" role="status"></p>
+      </section>
+      <section class="panel proposals">
+        <div class="row"><h2>Issue preview</h2><span class="badge" id="draftCount">0 drafts</span></div>
+        <div id="draftList"></div>
+        <p>Developers wait for a human to apply <strong>ai:ready</strong>. Open decisions require an authorized <strong>/answer</strong> first.</p>
+        <button id="publishDrafts" class="primary" hidden>Publish issues to GitHub</button>
+        <p id="publishHint" role="status"></p>
+      </section>
+    </div>
   </section>
   <section id="preferences" hidden>
     <form id="settings">
@@ -142,20 +192,34 @@
           <p>GitHub checks use GITHUB_TOKEN from the launch environment. Keep the token out of this form.</p>
         </div>
         <div class="fields">
-          <label>Requested reviewers<input name="reviewers" required placeholder="Comma-separated usernames"></label>
+          <label class="wide toggle"><input type="checkbox" name="requestReviews" checked>Send GitHub review requests when a PR is ready</label>
+          <label>Reviewer usernames<input name="reviewers" required placeholder="Comma-separated usernames"></label>
           <label>Whose approval and merge count?
             <select name="reviewPolicy">
               <option value="listed">Listed reviewers only</option>
               <option value="repository_write">Humans with Write access or higher</option>
             </select>
           </label>
+          <label>Branch protection
+            <select name="protection">
+              <option value="native">Require GitHub branch protection</option>
+              <option value="application">Allow application-level protection</option>
+            </select>
+          </label>
+          <label>Product decision makers<input name="makers" placeholder="Optional GitHub usernames, comma-separated"></label>
+          <label>Who can apply ai:ready?
+            <select name="readyPolicy">
+              <option value="repository_write">Humans with Write access or higher</option>
+              <option value="decision_makers">Product decision makers only</option>
+            </select>
+          </label>
         </div>
-        <p>Repository access is checked when a merge is observed. Product decisions stay separate.</p>
+        <label id="autoAcceptRow" class="toggle"><input type="checkbox" name="autoAccept">Allow automatic merge for ai:auto-accept issues</label>
+        <p>After satisfactory AI review, opted-in issues can merge without human approval. Use ai:require-approval to override. GitHub rules still apply. Turning off review requests alone never authorizes a merge.</p>
       </section>
       <section class="panel">
         <div class="row"><h2>Codex models</h2><button type="button" data-check="codex">Load models</button></div>
-        <p id="catalogMessage" role="status">Load available models or enter their IDs. This check starts no model turns.</p>
-        <datalist id="models"></datalist>
+        <p id="catalogMessage" role="status">Select Load models to see supported choices. This check starts no model turns.</p>
         <div id="roles"></div>
       </section>
       <section class="panel">
@@ -163,6 +227,8 @@
         <div class="fields">
           <label>Reserve (%)<input type="number" name="reserve" min="0" max="99" value="20" required></label>
           <label>Safety buffer (%)<input type="number" name="buffer" min="0" max="99" value="5" required></label>
+          <label>Maximum parallel workers<input type="number" name="workers" min="1" max="8" value="1" required></label>
+          <label>Polling interval (seconds)<input type="number" name="poll" min="1" max="59" value="10" required></label>
           <label class="toggle"><input type="checkbox" name="generate">Allow test generation</label>
           <label class="toggle"><input type="checkbox" name="execute">Allow test execution</label>
         </div>
